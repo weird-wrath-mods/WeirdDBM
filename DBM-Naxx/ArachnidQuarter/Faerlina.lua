@@ -9,6 +9,7 @@ mod:RegisterCombat("combat_yell", L.Pull)
 
 mod:RegisterEventsInCombat(
 	"SPELL_AURA_APPLIED 28798 54100 28732 54097 28794 54099",
+	"SPELL_AURA_REFRESH 28798 54100",
 	"SPELL_CAST_SUCCESS 28796 54098",
 	"UNIT_DIED"
 )
@@ -38,7 +39,11 @@ end
 function mod:SPELL_AURA_APPLIED(args)
 	if args:IsSpellID(28798, 54100) then			-- Frenzy
 		self.vb.enraged = true
-		if self:IsTanking("player", "boss1", nil, true) then
+		-- the server recasts Frenzy every 60s even while she still has it, which logs as a refresh
+		warnEnrageSoon:Cancel()
+		timerEnrage:Start()
+		warnEnrageSoon:Schedule(55)
+		if self:IsTanking("player", nil, nil, true, args.destGUID) then
 			specWarnEnrage:Show()
 			specWarnEnrage:Play("defensive")
 		else
@@ -48,11 +53,11 @@ function mod:SPELL_AURA_APPLIED(args)
 		warnEmbraceExpire:Cancel()
 		warnEmbraceExpired:Cancel()
 		warnEnrageSoon:Cancel()
-		timerEnrage:Stop()
-		if self.vb.enraged then
-			timerEnrage:Start()
-			warnEnrageSoon:Schedule(45)
-		end
+		-- Embrace pushes the next Frenzy to 60s whether or not she was frenzied. The server skips volleys only while
+		-- 28732 is on her, so 25 man (54097) keeps volleying through it (13 volleys inside Embrace in our logs).
+		timerEnrage:Start()
+		warnEnrageSoon:Schedule(55)
+		if args.spellId == 28732 then timerPoisonVolleyCD:Stop() end
 		timerEmbrace:Start()
 		warnEmbraceActive:Show()
 		warnEmbraceExpire:Schedule(25)
@@ -63,6 +68,8 @@ function mod:SPELL_AURA_APPLIED(args)
 		specWarnGTFO:Play("watchfeet")
 	end
 end
+
+mod.SPELL_AURA_REFRESH = mod.SPELL_AURA_APPLIED
 
 function mod:SPELL_CAST_SUCCESS(args)
 	if args:IsSpellID(28796, 54098) then -- Poison Bolt Volley

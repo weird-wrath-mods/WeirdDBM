@@ -52,8 +52,15 @@ function mod:CHAT_MSG_RAID_BOSS_EMOTE(msg)
 	end
 end
 
+-- Only players targeting Gothik see his teleport cast (no boss1 unit and no emote), so share it raid-wide.
 function mod:UNIT_SPELLCAST_SUCCEEDED(unit, spellName)
     if spellName == GetSpellInfo(28025) or spellName == GetSpellInfo(28026) then
+        self:SendSync("Teleport")
+    end
+end
+
+function mod:OnSync(msg)
+    if msg == "Teleport" and self:IsInCombat() and not self.vb.lowHealthWarned then
         timerTeleport:Start(20)
     end
 end

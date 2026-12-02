@@ -8,7 +8,8 @@ mod:RegisterCombat("combat_yell", L.Yell1, L.Yell2, L.Yell3, L.Yell4)
 
 mod:RegisterEventsInCombat(
 	"SPELL_CAST_SUCCESS 29060 29061 55470",
-	"SPELL_AURA_APPLIED 605",
+	"SPELL_AURA_APPLIED 605 55479",
+	"SPELL_AURA_REMOVED 605 55479",
 	"UNIT_DIED"
 )
 
@@ -35,9 +36,19 @@ function mod:SPELL_CAST_SUCCESS(args)
 	end
 end
 
+-- Force Obedience is the Obedience Crystal's control, 90s in Spell.dbc; its source may log as the crystal, so no player check
 function mod:SPELL_AURA_APPLIED(args)
 	if args.spellId == 605 and args:IsSrcTypePlayer() then -- Mind Control
 		timerMindControl:Start(nil, args.sourceName)
+	elseif args.spellId == 55479 then
+		timerMindControl:Start(90, args.sourceName)
+	end
+end
+
+-- control can end early (cancelled, understudy died)
+function mod:SPELL_AURA_REMOVED(args)
+	if args.spellId == 605 or args.spellId == 55479 then
+		timerMindControl:Stop(args.sourceName)
 	end
 end
 

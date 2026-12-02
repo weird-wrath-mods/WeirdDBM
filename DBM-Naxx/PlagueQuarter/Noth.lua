@@ -5,7 +5,7 @@ mod:SetRevision("20260214000001")
 mod:SetCreatureID(15954)
 mod:SetEncounterID(1117)
 
-mod:RegisterCombat("combat_yell", L.Pull)
+mod:RegisterCombat("combat_yell", L.Pull, L.Pull2, L.Pull3)
 
 mod:RegisterEvents(
 	"SPELL_CAST_SUCCESS 29213 54835",

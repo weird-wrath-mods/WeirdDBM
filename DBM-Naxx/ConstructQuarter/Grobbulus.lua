@@ -62,9 +62,9 @@ function mod:OnCombatStart(delay)
 	table.wipe(mutateIcons)
 	warnedHealth = false
 	if self:IsDifficulty("normal10") then
-		enrageTimer:Start(540 - delay) -- 9 minutes for 10-man
+		enrageTimer:Start(720 - delay) -- 12 minutes for 10-man, RAID_MODE(720s, 540s)
 	else
-		enrageTimer:Start(720 - delay) -- 12 minutes for 25-man
+		enrageTimer:Start(540 - delay) -- 9 minutes for 25-man
 	end
 	timerCloud:Start(15 - delay)
 	timerInjectionCD:Start(20 - delay)

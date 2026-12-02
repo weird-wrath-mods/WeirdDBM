@@ -9,6 +9,7 @@ mod:RegisterCombat("combat")
 mod:RegisterEventsInCombat(
 	"SPELL_AURA_APPLIED 28371 54427",
 	"SPELL_AURA_REMOVED 28371 54427",
+	"CHAT_MSG_RAID_BOSS_EMOTE",
 	"UNIT_SPELLCAST_SUCCEEDED"
 )
 
@@ -55,11 +56,25 @@ function mod:SPELL_AURA_REMOVED(args)
 	end
 end
 
+local function decimate(self)
+	if not self:AntiSpam(5, 1) then return end
+	local decimateTime = getDecimateTimer()
+	warnDecimateNow:Show()
+	timerDecimate:Start(decimateTime)
+	warnDecimateSoon:Schedule(decimateTime - 10)
+end
+
+-- The server says this raid boss emote right before every Decimate, so the whole raid sees it without
+-- targeting Gluth (no boss1 unit here). The spellcast event stays as a fallback for clients whose
+-- localized emote text does not match.
+function mod:CHAT_MSG_RAID_BOSS_EMOTE(msg)
+	if msg:find(L.EmoteDecimate, 1, true) then
+		decimate(self)
+	end
+end
+
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, spellName)
-	if (spellName == GetSpellInfo(28374) or spellName == GetSpellInfo(54426)) and self:AntiSpam(5, 1) then
-		local decimateTime = getDecimateTimer()
-		warnDecimateNow:Show()
-		timerDecimate:Start(decimateTime)
-		warnDecimateSoon:Schedule(decimateTime - 10)
+	if spellName == GetSpellInfo(28374) or spellName == GetSpellInfo(54426) then
+		decimate(self)
 	end
 end

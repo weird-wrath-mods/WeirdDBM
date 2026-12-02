@@ -45,7 +45,7 @@ local warnIceBlock		= mod:NewTargetAnnounce(28522, 2)
 local specWarnDeepBreath= mod:NewSpecialWarningSpell(28524, nil, nil, nil, 1, 2)
 local yellIceBlock		= mod:NewYell(28522)
 
-local timerLanding		= mod:NewTimer(20.5, "TimerLanding", "Interface\\AddOns\\DBM-Core\\textures\\CryptFiendBurrow.blp", nil, nil, 6)
+local timerLanding		= mod:NewTimer(23.6, "TimerLanding", "Interface\\AddOns\\DBM-Core\\textures\\CryptFiendBurrow.blp", nil, nil, 6)
 local timerIceBlast 	= mod:NewCastTimer(8.5, 28524, nil, nil, nil, 2, nil, DBM_COMMON_L.DEADLY_ICON)
 
 mod:AddRangeFrameOption("12")
@@ -155,7 +155,8 @@ end
 function mod:CHAT_MSG_RAID_BOSS_EMOTE(msg)
 	if msg == L.EmoteBreath or msg:find(L.EmoteBreath) then
 		timerIceBlast:Start()
-		timerLanding:Update(6, 20.1)
+		local elapsed = timerLanding:GetTime()
+		timerLanding:Update(elapsed, elapsed + 13.25) -- breath emote to "resumes his attacks": 8.5s explosion + 3.25s land + 1.5s ground
 		specWarnDeepBreath:Show()
 		specWarnDeepBreath:Play("findshelter")
 	elseif msg == L.AirPhase or msg:find(L.AirPhase) then
@@ -166,17 +167,21 @@ function mod:CHAT_MSG_RAID_BOSS_EMOTE(msg)
 		warnDrainLifeSoon:Schedule(timerDrainLife:GetRemaining() - 5.5)-- Add 35 seconds to the timer
 		timerAirPhase:Cancel()
 		warnAirPhaseNow:Show()
-		timerLanding:Start()
+		-- liftoff to breath: 3s, one Icebolt per target (2 on 10, 3 on 25) each held ~2.1s by its 2s cast, then 1s;
+		-- plus 13.25s breath to landing. 25 man measured 22.7-24.9s (mean 23.6); 10 man derived, not measured
+		timerLanding:Start(self:IsDifficulty("normal25") and 23.6 or 21.5)
 	elseif msg == L.LandingPhase or msg:find(L.LandingPhase) then
 		self:SetStage(1)
 		self.vb.isFlying = false
 		warnLanded:Show()
-		warnAirPhaseSoon:Schedule(50)
+		-- flights are 80s apart (Repeat 45s + DelayEvents 35s from flight start), so the ground phase
+		-- gets whatever the air phase leaves; the 3.25s explosion-to-land step sets that to 55.75s
+		warnAirPhaseSoon:Schedule(50.75)
 		timerAirPhase:Cancel()
-		timerAirPhase:Start()
+		timerAirPhase:Start(55.75)
 		if self.Options.RangeFrame then
 			DBM.RangeCheck:Hide()
-			self:Schedule(59, DBM.RangeCheck.Show, DBM.RangeCheck, 12)
+			self:Schedule(59.75, DBM.RangeCheck.Show, DBM.RangeCheck, 12)
 		end
 	end
 end
