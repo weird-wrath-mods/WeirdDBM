@@ -379,7 +379,7 @@ local function StartNumbers_OnFinished(self)
 	timer.time = timer.time - 1
 
 	if timer.time > 0 then
-		if timer.time < TIMER_DATA[timer.type].largeMarker and not self.anchorCenter then
+		if timer.time < TIMER_DATA[timer.type].largeMarker and not timer.anchorCenter then -- self is the AnimationGroup, the flag lives on the timer frame
 			TT:SwitchToLargeDisplay(timer)
 		end
 
@@ -727,7 +727,10 @@ function TT:FreeTimerTrackerTimer(timer)
 	timer.FadeBarOut:Stop()
 	timer.FadeBarIn:Stop()
 	timer.StartNumbers:Stop()
+	timer.StartGlowNumbers:Stop()
 	timer.GoTextureAnim:Stop()
+	timer.GoTextureGlowAnim:Stop()
+	timer.anchorCenter = false -- a freed timer must not hand its centered anchor to the next pull
 	timer.StatusBar:Hide()
 end
 

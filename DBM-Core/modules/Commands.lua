@@ -81,6 +81,7 @@ local function Break(timer)
 	if IsInGroup() then
 		local channel = ((GetNumRaidMembers() == 0) and "PARTY") or "RAID_WARNING"
 		DBM:Unschedule(SendChatMessage)
+		if timer <= 0 then return end -- a cancel only clears the pending announcements
 
 		local hour, minute = GetGameTime()
 		minute = minute+(timer/60)

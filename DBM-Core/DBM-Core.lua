@@ -2475,7 +2475,7 @@ end
 --WeirdDBM one-time default migrations. When a push changes a mod option default, list it here under a NEW rev
 --and bump WEIRD_DEFAULT_REV. Each (mod, option) is force-reset to its current default exactly once per scope, then
 --never touched again (a later rev only replays its own options, so user re-customizations from earlier revs stick).
-local WEIRD_DEFAULT_REV = 17
+local WEIRD_DEFAULT_REV = 19
 local weirdDefaultMigrations = {
 	[1] = {
 		Patchwerk = {"timer_berserk"},
@@ -2565,6 +2565,16 @@ local weirdDefaultMigrations = {
 	[17] = {
 		-- Freya Iron Roots marks default ON
 		Freya = {"SetIconOnRoots"},
+	},
+	[18] = {
+		-- Scorch cast and cooldown, Fuse Armor and Nature Bomb explosion bars default OFF
+		Ignis = {"Timer63474cast", "Timer63474cd"},
+		Razorscale = {"Timer64771cd"},
+		Freya = {"Timer64587cast"},
+	},
+	[19] = {
+		-- Fusion Punch debuff bar default OFF (its cooldown and cast bars stay)
+		IronCouncil = {"Timer61903target"},
 	},
 }
 
@@ -3802,6 +3812,7 @@ do
 				dummyMod.geartext = dummyMod:NewSpecialWarning("  %s  ", nil, nil, nil, 3)
 				dummyMod.timer = dummyMod:NewTimer(20, "%s", "Interface\\Icons\\Ability_Warrior_OffensiveStance", nil, nil, 0, nil, nil, DBM.Options.DontPlayPTCountdown and 0 or 4, threshold, nil, nil, nil, nil, nil, nil, "pull")
 			end
+			local wasRunning = dummyMod.timer:IsStarted(L.TIMER_PULL)
 			--Cancel any existing pull timers before creating new ones, we don't want double countdowns or mismatching blizz countdown text (cause you can't call another one if one is in progress)
 			if not DBM.Options.DontShowPT2 then--and DBT:GetBar(L.TIMER_PULL)
 				dummyMod.timer:Stop()
@@ -3824,7 +3835,12 @@ do
 				DBM:Unschedule(SendChatMessage)
 			end
 			DBM.Options.RestoreSettingPullTimer = nil
-			if timer == 0 then return end--"/dbm pull 0" will strictly be used to cancel the pull timer (which is why we let above part of code run but not below)
+			if timer == 0 then--"/dbm pull 0" will strictly be used to cancel the pull timer (which is why we let above part of code run but not below)
+				if wasRunning and sender then
+					DBM:AddMsg(L.ANNOUNCE_PULL_CANCEL:format(sender))
+				end
+				return
+			end
 			DBM.Options.RestoreSettingPullTimer = timer.."/"..time()
 			DBM:FlashClientIcon()
 			if not DBM.Options.DontShowPT2 then
@@ -3924,13 +3940,19 @@ do
 				--timer, name, icon, optionDefault, optionName, colorType, inlineIcon, keep, countdown, countdownMax, r, g, b, spellId, requiresCombat, waCustomName, customType
 				dummyMod2.timer = dummyMod2:NewTimer(20, L.TIMER_BREAK, "Interface\\Icons\\SPELL_HOLY_BORROWEDTIME", nil, nil, 0, nil, nil, DBM.Options.DontPlayPTCountdown and 0 or 1, threshold, nil, nil, nil, nil, nil, nil, "break")
 			end
+			local wasRunning = dummyMod2.timer:IsStarted()
 			--Cancel any existing break timers before creating new ones, we don't want double countdowns or mismatching blizz countdown text (cause you can't call another one if one is in progress)
 			if not DBM.Options.DontShowPT2 then--and DBT:GetBar(L.TIMER_BREAK)
 				dummyMod2.timer:Stop()
 			end
 			dummyMod2.text:Cancel()
 			DBM.Options.RestoreSettingBreakTimer = nil
-			if timer == 0 then return end--"/dbm break 0" will strictly be used to cancel the break timer (which is why we let above part of code run but not below)
+			if timer == 0 then--"/dbm break 0" will strictly be used to cancel the break timer (which is why we let above part of code run but not below)
+				if wasRunning and sender then
+					DBM:AddMsg(L.ANNOUNCE_BREAK_CANCEL:format(sender))
+				end
+				return
+			end
 			self.Options.RestoreSettingBreakTimer = timer.."/"..time()
 			if not self.Options.DontShowPT2 then
 				dummyMod2.timer:Start(timer)
@@ -4283,6 +4305,13 @@ do
 			end
 		end
 
+		-- senders pass difficultyIndex (174 heroic 5-man, 175/176 normal raid, 193/194 heroic raid); 2-4 kept for old senders
+		local guildDifficultyNames = {
+			[2] = PLAYER_DIFFICULTY2, [3] = RAID_DIFFICULTY3, [4] = RAID_DIFFICULTY4,
+			[174] = PLAYER_DIFFICULTY2,
+			[175] = RAID_DIFFICULTY1, [176] = RAID_DIFFICULTY2, [193] = RAID_DIFFICULTY3, [194] = RAID_DIFFICULTY4,
+		}
+
 		guildSyncHandlers["DBMv4-GCB"] = function(_, modId, ver, difficulty, name, groupLeader)
 			if not DBM.Options.ShowGuildMessages or not difficulty or DBM:GetRaidRank(groupLeader or "") == 2 then return end
 			if not ver or ver ~= "4" then return end--Ignore old versions
@@ -4292,16 +4321,7 @@ do
 				if not DBM.Options.ShowGuildMessagesPlus then return end
 				modId = tonumber(modId)
 				local bossName = modId and DBM:GetModLocalization(modId).general.name or name or CL.UNKNOWN
-				local difficultyName
-				if difficulty == 4 then
-					difficultyName = RAID_DIFFICULTY4
-				elseif difficulty == 3 then
-					difficultyName = RAID_DIFFICULTY3
-				elseif difficulty == 2 then
-					difficultyName = PLAYER_DIFFICULTY2
-				else
-					difficultyName = PLAYER_DIFFICULTY1
-				end
+				local difficultyName = guildDifficultyNames[difficulty] or PLAYER_DIFFICULTY1
 				DBM:AddMsg(L.GUILD_COMBAT_STARTED:format(difficultyName.."-"..bossName, groupLeader))-- "%s has been engaged by %s's guild group"
 			end
 		end
@@ -4315,16 +4335,7 @@ do
 				if not DBM.Options.ShowGuildMessagesPlus then return end
 				modId = tonumber(modId)
 				local bossName = modId and DBM:GetModLocalization(modId).general.name or name or CL.UNKNOWN
-				local difficultyName
-				if difficulty == 4 then
-					difficultyName = RAID_DIFFICULTY4
-				elseif difficulty == 3 then
-					difficultyName = RAID_DIFFICULTY3
-				elseif difficulty == 2 then
-					difficultyName = PLAYER_DIFFICULTY2
-				else
-					difficultyName = PLAYER_DIFFICULTY1
-				end
+				local difficultyName = guildDifficultyNames[difficulty] or PLAYER_DIFFICULTY1
 				if wipe == "1" then
 					DBM:AddMsg(L.GUILD_COMBAT_ENDED_AT:format(groupLeader or CL.UNKNOWN, difficultyName.."-"..bossName, wipeHP, time))--"%s's Guild group has wiped on %s (%s) after %s.
 				else
@@ -5076,12 +5087,16 @@ end
 
 function DBM:InGuildParty()
 	local guildName = GetGuildInfo("player")
-	local numRaid = GetNumPartyMembers()
+	-- in a raid GetNumPartyMembers() is only the player's subgroup size, so count the raid roster instead
+	local numRaid, unit = GetNumRaidMembers(), "raid"
+	if numRaid == 0 then
+		numRaid, unit = GetNumPartyMembers(), "party"
+	end
 
 	if guildName and numRaid > 0 then
 		local guldMatch = 0
 		for i = 1, numRaid do
-			local guild = GetGuildInfo("raid"..i) or ""
+			local guild = GetGuildInfo(unit..i) or ""
 			if guild == guildName then
 				guldMatch = guldMatch + 1
 			end
@@ -5105,7 +5120,7 @@ do
 					sendGuildSync(DBMPrefix.."-GCE", modId.."\t8\t0\t"..thisTime.."\t"..difficultyIndex.."\t"..name.."\t"..lastGroupLeader)
 				end
 			else
-				sendGuildSync(DBMPrefix.."-GCB", modId.."\t3\t"..difficultyIndex.."\t"..name)
+				sendGuildSync(DBMPrefix.."-GCB", modId.."\t4\t"..difficultyIndex.."\t"..name.."\t"..(lastGroupLeader or ""))
 			end
 		end
 	end
