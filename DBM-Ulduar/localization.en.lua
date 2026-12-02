@@ -20,11 +20,12 @@ L:SetOptionLocalization({
 	SpecialPursueWarnYou	= "Show special warning when you are being $spell:62374",
 	PursueWarn				= "Announce $spell:62374 targets",
 	warnNextPursueSoon		= "Show pre-warning for next $spell:62374",
-	warnWardofLife			= "Show special warning for Ward of Life spawn"
+	warnWardofLife			= "Show special warning for Ward of Life spawn",
+	WardOfLifeRepeat		= "Repeat the Ward of Life bar and warning for every wave (otherwise only the first)"
 })
 
 L:SetMiscLocalization({
-	RadioGateSmash	= "Quickly! Evasive action! Evasive act--",
+	FirstTimerOption		= "Show timer for first $spell:%s (%ss)",
 	YellPull		= "Hostile entities detected. Threat assessment protocol active. Primary target engaged. Time minus 30 seconds to re-evaluation.",
 	Emote			= "%%s pursues (%S+)%."
 })
@@ -40,6 +41,10 @@ L:SetGeneralLocalization({
 
 L:SetOptionLocalization({
 	soundConcAuraMastery	= "Play $spell:31821 sound to negate the effects of $spell:63472 (only for the |cFFF48CBAPaladin|r that is the owner of $spell:19746)"
+})
+
+L:SetMiscLocalization({
+	YellGrab	= "I will burn away your impurities!"
 })
 
 ------------------
@@ -275,13 +280,15 @@ L:SetWarningLocalization({
 
 L:SetTimerLocalization({
 	TimerHardmode		= "Hard mode",
+	TimerFirstAdd		= "First add lands",
 	TimerLightningChargeCast	= "Lightning Charge Cast",
-	TimerUnbalancingStrike		= "Possible Unbalancing Strike"
+	TimerUnbalancingStrike		= "Unbalancing Strike"
 })
 
 L:SetOptionLocalization({
 	specWarnHardmode	= "Show special announce when Hard mode has activated",
 	TimerHardmode		= "Show timer for hard mode",
+	TimerFirstAdd		= "Show timer for when the first arena add lands (22s)",
 	AnnounceFails		= "Post player fails for $spell:62017 to raid chat<br/>(requires announce to be enabled and leader/promoted status)",
 	LightningChargeSign	= "Show a warning icon for the 5s wind-up of $spell:62466"
 })
@@ -291,9 +298,10 @@ L:SetMiscLocalization({
 	YellPhase2			= "Impertinent whelps, you dare challenge me atop my pedestal? I will crush you myself!",
 	YellKill			= "Stay your arms! I yield!",
 	YellHardModeActive	= "Impossible!  Lord Thorim, I will bring your foes a frigid death!",
-	YellHardModeFailed	= "These pathetic mortals are harmless, beneath my station. Dispose of them!",
+	YellHardModeFailed	= "These pathetic mortals are harmless, beneath my station.  Dispose of them!",
 	ChargeOn			= "Lightning Charge: %s",
-	Charge				= "Lightning Charge fails (this try): %s"
+	Charge				= "Lightning Charge fails (this try): %s",
+	PossibleUnbalancingStrike	= "Possible Unbalancing Strike"
 })
 
 -------------
@@ -306,7 +314,7 @@ L:SetGeneralLocalization({
 })
 
 L:SetWarningLocalization({
-	WarnSimulKill		= "First add down - Resurrection in 10 seconds"
+	WarnSimulKill		= "First add down - Resurrection in 11 seconds"
 })
 
 L:SetTimerLocalization({
@@ -315,7 +323,8 @@ L:SetTimerLocalization({
 
 L:SetOptionLocalization({
 	WarnSimulKill	= "Announce first mob down",
-	TimerSimulKill	= "Show timer for mob resurrection"
+	TimerSimulKill	= "Show timer for mob resurrection",
+	UnstableBeamSign	= "Show a warning icon and say \"Spread!\" when the $spell:62865 spots can come"
 })
 
 L:SetMiscLocalization({
@@ -329,24 +338,8 @@ L:SetMiscLocalization({
 	EmoteLGift			= "begins to grow!", -- A |cFF00FFFFLifebinder's Gift|r begins to grow!
 	TrashRespawnTimer	= "Freya trash respawn",
 	YellPullNormal		= "The Conservatory must be protected!",
-	YellPullHard		= "Elders grant me your strength!"
-})
-
-----------------------
---  Freya's Elders  --
-----------------------
-L = DBM:GetModLocalization("Freya_Elders")
-
-L:SetGeneralLocalization({
-	name = "Freya's Elders"
-})
-
-L:SetOptionLocalization({
-	TrashRespawnTimer	= "Show timer for trash respawn"
-})
-
-L:SetMiscLocalization({
-	TrashRespawnTimer	= "Freya trash respawn"
+	YellPullHard		= "Elders grant me your strength!",
+	SunBeamsSoon		= "SUN BEAMS SOON"
 })
 
 ---------------
@@ -456,7 +449,7 @@ L:SetOptionLocalization({
 	WarnBrainPortalSoon				= "Show pre-warning for Brain Portal",
 	SpecWarnMadnessOutNow			= "Show special warning shortly before $spell:64059 ends, while you are in the brain room",
 	MadnessGetOutSign				= "Show a GET OUT warning icon 5s before $spell:64059 ends, while you are in the brain room",
-	FervorGetOutSign				= "Show a GET OUT warning icon while $spell:63138 is on you, if it lands within 20 yards of Sara (not for tanks)",
+	FervorGetOutSign				= "Show a GET OUT warning icon when $spell:63138 is cast on you and while it is on you, if you are within 20 yards of Sara (not for tanks)",
 	SpecWarnBrainPortalSoon			= "Show special warning for next Brain Portal",
 	NextPortal						= "Show timer for next Brain Portal",
 	NextGuardian					= "Show timer for next Guardian of Yogg-Saron spawn (Phase 1)",
@@ -488,4 +481,21 @@ L:SetMiscLocalization({
 	YoggSaron			= "Yogg-Saron",
 	ImmortalGuardian	= "Immortal Guardian",
 	GetOut				= "GET OUT"
+})
+
+-------------
+--  Trash  --
+-------------
+L = DBM:GetModLocalization("UlduarTrash")
+
+L:SetGeneralLocalization({
+	name = "Ulduar Trash"
+})
+
+L:SetMiscLocalization({
+	Keepers			= "Storm Tempered Keepers",
+	MimironTrash	= "Mimiron's trash",
+	Antechamber		= "Antechamber",
+	VezaxTrash		= "Faceless Horror",
+	FreyaTrash		= "Freya's Elders"
 })

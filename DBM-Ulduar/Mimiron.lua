@@ -188,6 +188,8 @@ local function NextPhase(self)
 		timerNextFlameSuppressantP1:Stop()
 		timerPlasmaBlastActive:Stop()
 		timerPlasmaBlastCD:Stop()
+		specWarnPlasmaBlast:Cancel()
+		specWarnPlasmaBlast:CancelVoice()
 		timerP1toP2:Start()
 		timerNextP3Wx2LaserBarrage:Schedule(42.75, 30)
 		timerHeatWaveCD:Start(52.75, 1)
@@ -288,9 +290,12 @@ end
 function mod:SPELL_CAST_START(args)
 	local spellId = args.spellId
 	if args:IsSpellID(64529, 62997) then	-- Plasma Blast
-		if self:IsTanking("player", "boss1", nil, true) then
-			specWarnPlasmaBlast:Show()
-			specWarnPlasmaBlast:Play("defensive")
+		-- cast by the turret (34071), so the tank check needs the body; no boss1 here, so find it through raid targets
+		local leviUnit = DBM:GetUnitIdFromCID(33432)
+		if leviUnit and self:IsTanking("player", leviUnit, nil, true, nil, true) then
+			-- a 3s cast; the call comes with 1.5s of it left (the debuff lands 2.8-3.2s after the cast starts)
+			specWarnPlasmaBlast:Schedule(1.5)
+			specWarnPlasmaBlast:ScheduleVoice(1.5, "defensive")
 		end
 		timerPlasmaBlastCD:Start()
 	elseif spellId == 64623 then	-- Frost Bomb
@@ -391,11 +396,10 @@ local function cidFromGUID(guid)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(uId, spellName)
-	if spellName == GetSpellInfo(64402) or spellName == GetSpellInfo(65034) then	--P2, P4 Rocket Strike (Warmane)
-		if self:AntiSpam(3, 3) then
-			specWarnRocketStrike:Show()
-			specWarnRocketStrike:Play("watchstep")
-			timerRocketStrikeCD:Start()
+	-- P2, P4 Rocket Strike: only clients with VX-001 as target/focus/mouseover see it, so it goes raid-wide
+	if spellName == GetSpellInfo(64402) or spellName == GetSpellInfo(65034) then
+		if self:AntiSpam(3, 7) then
+			self:SendSync("RocketStrike")
 		end
 	elseif spellName == GetSpellInfo(63811) then	--Bomb Bot
 		if cidFromGUID(UnitGUID(uId)) ~= 33670 then return end --to avoid double trigger
@@ -461,6 +465,10 @@ function mod:OnSync(event, args)
 		warnBombBotSpawn:Show()
 		self:Unschedule(BombBotLoop)
 		BombBotLoop(self)
+	elseif event == "RocketStrike" and self:IsInCombat() and self:AntiSpam(3, 3) then
+		specWarnRocketStrike:Show()
+		specWarnRocketStrike:Play("watchstep")
+		timerRocketStrikeCD:Start()
 	elseif event == "LootMsg" and args and self:AntiSpam(2, 1) then
 		warnLootMagneticCore:Show(args)
 	end

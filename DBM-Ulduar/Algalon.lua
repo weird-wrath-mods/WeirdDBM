@@ -48,7 +48,7 @@ mod:RegisterEvents(
 
 mod:RegisterEventsInCombat(
 	"SPELL_CAST_START 64584 64443",
-	"SPELL_CAST_SUCCESS 65108 64122 64598 62301 64412 65184",
+	"SPELL_CAST_SUCCESS 65108 64122 64598 62301 64412",
 	"SPELL_AURA_APPLIED 64412",
 	"SPELL_AURA_APPLIED_DOSE 64412",
 	"SPELL_AURA_REMOVED 64412",
@@ -634,8 +634,10 @@ local function stopNextPunch()
 	timerNextPhasePunch:Stop()
 end
 
+local nextPunchCount = 1 -- the bar's id carries its count, so Big Bang needs it to read the bar
 local function startNextPunch(self, count, left)
 	left = left or 15.5
+	nextPunchCount = count
 	timerNextPhasePunch:Start(left, count)
 	self:Unschedule(stopNextPunch)
 	self:Schedule(left + 12, stopNextPunch)
@@ -792,6 +794,9 @@ function mod:SPELL_CAST_START(args)
 		end
 		earlyAt = nil
 		scheduleBigBang(90.5)
+		-- the server's DelayEventsToMax(11s, GROUP_COMBAT): a punch or smash due sooner waits until 11s after the cast starts
+		if timerNextPhasePunch:GetRemaining(nextPunchCount) < 11 then startNextPunch(self, nextPunchCount, 11) end
+		if timerCDCosmicSmash:GetRemaining() < 11 then timerCDCosmicSmash:Start(11) end
 	end
 end
 

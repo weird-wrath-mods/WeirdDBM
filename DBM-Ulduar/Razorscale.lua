@@ -9,7 +9,6 @@ mod:RegisterCombat("combat_yell", L.YellAir)
 
 mod:RegisterEventsInCombat(
 	"SPELL_CAST_START 63317 64021 63236 62666",
-	"SPELL_CAST_SUCCESS 64771",
 	"SPELL_AURA_APPLIED 64771",
 	"SPELL_AURA_APPLIED_DOSE 64771",
 	"SPELL_DAMAGE 64733 64704",
@@ -37,6 +36,24 @@ local timerTurret1					= mod:NewTimer(34, "timerTurret1", 48642, nil, nil, 5, DB
 local timerTurret2					= mod:NewTimer(61, "timerTurret2", 48642, nil, nil, 5, DBM_COMMON_L.IMPORTANT_ICON)
 local timerTurret3					= mod:NewTimer(88, "timerTurret3", 48642, nil, nil, 5, DBM_COMMON_L.IMPORTANT_ICON)
 local timerTurret4					= mod:NewTimer(115, "timerTurret4", 48642, nil, nil, 5, DBM_COMMON_L.IMPORTANT_ICON)
+local turretTimers = {timerTurret1, timerTurret2, timerTurret3, timerTurret4}
+-- Seconds from the engineers starting work to each turret. The server builds them with repair ticks, not a
+-- schedule, so these are measured from the pull yell (10 man: +31.04 and +58.09); 25 man is the older
+-- estimate, never checked against a log.
+local TURRETS = {normal10 = {31, 58}, normal25 = {34, 61, 88, 115}}
+-- On a rebuild the engineers say "Fires out!" a flat 30s after take-off, but the harpoon fire (62696, 22s)
+-- went up 2s before take-off (Firebolt) or at it, and the engineers re-check every 3s: they start 5 to 10s
+-- before that yell.
+local REBUILD_EARLY_MIN, REBUILD_EARLY_MAX = 5, 10
+
+local function startTurrets(self, early, delay)
+	delay = delay or 0
+	local times = TURRETS[self:IsDifficulty("normal10") and "normal10" or "normal25"]
+	for i, t in ipairs(times) do
+		turretTimers[i]:Start(early and ("v%d-%d"):format(t - REBUILD_EARLY_MAX, t - REBUILD_EARLY_MIN) or t - delay)
+	end
+	warnTurretsReadySoon:Schedule(times[#times] - (early and REBUILD_EARLY_MAX or 0) - 20 - delay)
+end
 
 -- Stage Two
 mod:AddTimerLine(DBM_CORE_L.SCENARIO_STAGE:format(2))
@@ -48,13 +65,13 @@ local specWarnFuseArmorOther		= mod:NewSpecialWarningTaunt(64771, nil, nil, nil,
 local timerDeepBreathCooldown		= mod:NewCDTimer(21, 64021, nil, nil, nil, 5) -- 21s on AC, permanent ground phase only
 local timerDeepBreathCast			= mod:NewCastTimer(2.5, 64021)
 -- Grounded window, measured from the commander's yell, because her self-stun (62794) and the harpoon
--- spells all carry DO_NOT_LOG and never reach the combat log. Server: yell -> she flies to the landing
--- spot and descends (~3s the first time from the near hover point, ~5s later from the far one) -> 30s
--- stunned -> Flame Breath -> Wing Buffet -> airborne 4s after that cast begins. Wing Buffet logs, so it snaps
--- the bar to its exact tail. Flame Breath cannot: her AI skips events while casting, so the buffet
--- slips from 2s to however long the breath cast runs.
-local timerGrounded					= mod:NewTimer("v39-42", "timerGrounded", nil, nil, nil, 6)
-local timerFuseArmorCD				= mod:NewCDTimer(12, 64771, nil, "Tank", nil, 5, nil, DBM_COMMON_L.TANK_ICON)
+-- spells all carry DO_NOT_LOG and never reach the combat log. Server: the commander yells as she sets off
+-- for the landing spot (40 yd/s: 1.2s from the first hover point, 2.5s from the later one), she descends
+-- at 4 yd/s (4.2s), Flame Breath comes 30.8s after touchdown, Wing Buffet 3.23s after that (longer than
+-- the breath cast, so it cannot slip) and she is airborne 4s after the buffet. Wing Buffet logs, so it
+-- snaps the bar to its exact tail.
+local timerGrounded					= mod:NewTimer("v43-45", "timerGrounded", nil, nil, nil, 6)
+local timerFuseArmorCD				= mod:NewCDTimer(12, 64771, nil, false, nil, 5, nil, DBM_COMMON_L.TANK_ICON)
 
 mod:GroupSpells(63236, 64733) -- Devouring Flame (cast and damage)
 
@@ -78,17 +95,7 @@ function mod:OnCombatStart(delay)
 	self:SetStage(1)
 	enrageTimer:Start(-delay)
 	combattime = GetTime()
-	if self:IsDifficulty("normal10") then -- REVIEW: No log yet to validate 10-man timers.
-		warnTurretsReadySoon:Schedule(101-delay)
-		timerTurret1:Start(-delay)
-		timerTurret2:Start(-delay)
-	else
-		warnTurretsReadySoon:Schedule(95-delay)
-		timerTurret1:Start(-delay) -- ~40s
-		timerTurret2:Start(-delay) -- +27
-		timerTurret3:Start(-delay) -- +27
-		timerTurret4:Start(-delay) -- +27
-	end
+	startTurrets(self, false, delay)
 end
 
 function mod:SPELL_CAST_START(args)
@@ -104,14 +111,9 @@ function mod:SPELL_CAST_START(args)
 	end
 end
 
-function mod:SPELL_CAST_SUCCESS(args)
-	if args.spellId == 64771 then		-- Fuse Armor
-		timerFuseArmorCD:Start()
-	end
-end
-
 function mod:SPELL_AURA_APPLIED(args)
-	if args.spellId == 64771 then		-- Fuse Armor
+	if args.spellId == 64771 then		-- Fuse Armor: the cast is never logged, only the debuff (and its stacks), every 12s
+		timerFuseArmorCD:Start()
 		local amount = args.amount or 1
 		if amount >= 2 then
 			if args:IsPlayer() then
@@ -163,17 +165,7 @@ end
 
 function mod:CHAT_MSG_MONSTER_YELL(msg)
 	if (msg == L.YellAir or msg == L.YellAir2) and GetTime() - combattime > 30 then
-		if self:IsDifficulty("normal10") then -- REVIEW: 10-man timers unvalidated.
-			warnTurretsReadySoon:Schedule(41)
-			timerTurret1:Start(34)
-			timerTurret2:Start(61)
-		else
-			warnTurretsReadySoon:Schedule(95)
-			timerTurret1:Start(34)
-			timerTurret2:Start(61)
-			timerTurret3:Start(88)
-			timerTurret4:Start(115)
-		end
+		startTurrets(self, true)
 	elseif msg == L.YellGround then
 		timerGrounded:Start()
 	end

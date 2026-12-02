@@ -20,6 +20,7 @@ mod:RegisterEventsInCombat(
 	"SPELL_SUMMON 62979",
 	"SPELL_AURA_APPLIED 63802 63830 63881 64126 64125 63138 63894 64775 64163 64465",
 	"SPELL_AURA_REFRESH 63138",
+	"SPELL_MISSED 63138",
 	"SPELL_AURA_REMOVED 63802 63894 64163 63830 63138 63881 64465 63988",
 	"SPELL_AURA_REMOVED_DOSE 63050",
 	"CHAT_MSG_MONSTER_YELL",
@@ -130,7 +131,7 @@ local warnP3						= mod:NewPhaseAnnounce(3, 2, nil, nil, nil, nil, nil, 2)
 local specWarnLunaticGaze			= mod:NewSpecialWarningLookAway(64163, nil, nil, nil, 1, 2)
 
 local timerLunaticGaze				= mod:NewCastTimer(4, 64163, nil, nil, nil, 2, nil, DBM_COMMON_L.IMPORTANT_ICON) -- Yogg-Saron's Gaze
-local timerNextLunaticGaze			= mod:NewCDTimer("v8-18", 64163, nil, nil, nil, 2, nil, DBM_COMMON_L.IMPORTANT_ICON) -- 13-22 on AC = from aura-removed 9–18s
+local timerNextLunaticGaze			= mod:NewCDTimer("v9-18", 64163, nil, nil, nil, 2, nil, DBM_COMMON_L.IMPORTANT_ICON) -- server: 13-22s from the cast, less the 4s aura
 
 mod:AddSetIconOption("SetIconOnBeacon", 64465, true, true, {1, 2, 3, 4, 5, 6, 7, 8})
 
@@ -222,12 +223,39 @@ local function playerNearSara()
 	return dx * dx + dy * dy <= FERVOR_GET_OUT * FERVOR_GET_OUT
 end
 
-local function fervorGetOut(self)
-	if not self.Options.FervorGetOutSign or self:IsTank() or not playerNearSara() then return end
+local fervorSignEnds = 0 -- when the Fervor sign we put up runs out; 0 once it is down
+
+local function fervorDebuffLeft()
 	local _, _, _, _, _, _, expires = UnitDebuff("player", fervorName)
-	local left = expires and expires - GetTime() or 15
-	if left > 0 then DBM.WarningSign:Show(fervorIcon, left, L.GetOut, GET_OUT_SOUND) end
+	return expires and expires - GetTime()
 end
+
+--left: from the cast scan, before the debuff is there to read; quiet: the alarm already sounded for this one
+--early: the cast is still going, so no countdown yet (left only takes it down if the debuff never comes);
+--but a recast while we still carry Fervor keeps that countdown running until the refresh lands
+--Once our sign is up, what follows it skips the range check (the warning is what sent melee out) and is silent,
+--except a recast our current debuff won't outlast: back to the cast sign, with the alarm, to say stay out
+local function fervorGetOut(self, left, quiet, early)
+	local now = GetTime()
+	local alreadyUp = now < fervorSignEnds
+	if not self.Options.FervorGetOutSign or self:IsTank() or not (quiet or alreadyUp or playerNearSara()) then return end
+	local debuffLeft = fervorDebuffLeft()
+	if early and debuffLeft and debuffLeft >= left then
+		left, early = debuffLeft, nil
+	elseif not left then
+		left = debuffLeft or 15
+	end
+	if alreadyUp and not early then quiet = true end
+	if left > 0 then
+		DBM.WarningSign:Show(fervorIcon, left, L.GetOut, not quiet and GET_OUT_SOUND or nil, early)
+		fervorSignEnds = now + left
+		return true
+	end
+end
+local fervorWarned -- the scan put the sign up for the cast now landing
+local fervorCast -- {guid, start} while a Fervor cast's target is still unknown
+local fervorCalled -- the early read already played "Fervor on you" for this cast; the landing stays quiet
+local fervorCasts = 0 -- Fervor casts seen; tags the shared mouseover read so DBM's 8s sync de-dup can't drop a recast
 
 local function madnessGetOut(self)
 	if not UnitBuff("player", illusionRoom) then return end
@@ -483,6 +511,7 @@ local function onUpdate(self)
 end
 
 function mod:OnCombatStart()
+	fervorWarned, fervorCast, fervorCalled, fervorCasts = nil, nil, nil, 0
 	self:SetStage(1)
 	table.wipe(observed)
 	table.wipe(crusherRows)
@@ -518,18 +547,33 @@ end
 
 function mod:OnCombatEnd()
 	DBM.WarningSign:Hide(fervorIcon)
+	fervorSignEnds = 0
 	DBM.WarningSign:Hide(madnessIcon)
 	if self.Options.InfoFrame then
 		DBM.InfoFrame:Hide()
 	end
 end
 
-function mod:FervorTarget(targetname)
-	if not targetname then return end
-	if targetname == UnitName("player") and self:AntiSpam(4, 1) then
+--Sara faces and targets her victim through the 4s cast, so the scan can call it out early: the sign goes up then
+--with no countdown, and the debuff landing gives it its real time and sweep
+-- the scan, a mouseover or a target change, whichever sees her target first; once per cast
+-- saraUnit: the unit Sara was seen through. A mouseover (the event or the scan) or focus is only this player's
+-- view, so its name goes to the raid for the target; once per cast, as this runs once per cast
+function mod:FervorTarget(targetname, _, saraUnit, scanTime)
+	if not fervorCast then return end
+	self:BossTargetScannerAbort(fervorCast.guid, "FervorTarget")
+	fervorCast = nil
+	if (saraUnit == "mouseover" or saraUnit == "focus") and targetname and targetname ~= UnitName("player") then
+		self:SendSync("FervorTarget", targetname .. ":" .. fervorCasts)
+	end
+	if not targetname or targetname ~= UnitName("player") then return end
+	if not fervorDebuffLeft() and self:AntiSpam(4, 1) then -- a recast while we carry it is not called again
 		specWarnFervor:Show()
 		specWarnFervor:Play("targetyou")
+		fervorCalled = true
 	end
+	-- untimed until the debuff lands (4.0-4.1s after the cast starts); gone 1s after the cast if it never does
+	fervorWarned = fervorGetOut(self, SARA_P1_CAST - (scanTime or 0) + 1, false, true)
 end
 
 local function warnBrainLinkWarning(self)
@@ -554,7 +598,9 @@ function mod:SPELL_CAST_START(args)
 		specWarnDeafeningRoar:Show()
 		specWarnDeafeningRoar:Play("silencesoon")
 	elseif spellId == 63138 then		--Sara's Fervor
-		self:BossTargetScanner(args.sourceGUID, "FervorTarget", 0.1, 12, true, nil, nil, nil, true)
+		fervorCast, fervorWarned, fervorCalled = {guid = args.sourceGUID, start = GetTime()}, nil, nil
+		fervorCasts = fervorCasts + 1
+		self:BossTargetScanner(args.sourceGUID, "FervorTarget", 0.1, SARA_P1_CAST / 0.1, nil, nil, nil, nil, true) -- the whole cast
 	elseif spellId == 63830 then	-- Malady of the Mind
 		timerMaladyCD:Start()
 	elseif spellId == 63802 then	-- Brain Link
@@ -648,11 +694,13 @@ function mod:SPELL_AURA_APPLIED(args)
 			self:SetIcon(args.destName, 7, 15)
 		end
 		if args:IsPlayer() then
-			if self:AntiSpam(4, 1) then
+			if not fervorCalled and self:AntiSpam(4, 1) then -- it lands 4.0-4.1s after the cast starts, past the 4s anti-spam
 				specWarnFervor:Show()
 				specWarnFervor:Play("targetyou")
 			end
-			fervorGetOut(self)
+			fervorCalled = nil
+			fervorGetOut(self, nil, fervorWarned)
+			fervorWarned = nil
 		end
 	elseif args:IsSpellID(63894, 64775) and self.vb.phase < 2 then	-- Shadowy Barrier of Yogg-Saron (this is happens when p2 starts, ~1s after IEEU, so correction factor is needed). Bugged on Warmane, 63894 is never applied (only removed), instead 64775 is applied to Sara
 		self:SetStage(2)
@@ -700,7 +748,20 @@ function mod:SPELL_AURA_REFRESH(args)
 			self:SetIcon(args.destName, 7, 15)
 		end
 		if args:IsPlayer() then
-			fervorGetOut(self)
+			fervorGetOut(self, nil, fervorWarned)
+			fervorWarned = nil
+		end
+	end
+end
+
+function mod:SPELL_MISSED(args) -- resisted: the scan's sign was for nothing, unless the last Fervor is still on us
+	if args.spellId == 63138 and args:IsPlayer() and fervorWarned then
+		fervorWarned = nil
+		if fervorDebuffLeft() then
+			fervorGetOut(self, nil, true)
+		else
+			DBM.WarningSign:Hide(fervorIcon)
+			fervorSignEnds = 0
 		end
 	end
 end
@@ -715,6 +776,7 @@ function mod:SPELL_AURA_REMOVED(args)
 		end
 		if args:IsPlayer() then
 			DBM.WarningSign:Hide(fervorIcon)
+			fervorSignEnds = 0
 		end
 	elseif spellId == 63988 and args:IsPlayer() then	-- Illusion Room: out of the brain room
 		DBM.WarningSign:Hide(madnessIcon)
@@ -722,7 +784,7 @@ function mod:SPELL_AURA_REMOVED(args)
 		-- "<298.03 19:54:54> [CLEU] SPELL_AURA_REMOVED:0xF150008208000F6B:Yogg-Saron:0xF150008208000F6B:Yogg-Saron:63894:Shadowy Barrier:BUFF:nil:", -- [15528]
 		self:SendSync("Phase3")			-- Sync this because you don't get it in your combat log if you are in brain room.
 	elseif spellId == 64163 then	-- Lunatic Gaze phase 3 ; 64167 Lunatic Gaze is related to Laughing Skulls, which is not important
-		timerNextLunaticGaze:Start() -- 12s interval - 4s cast = 8s for next cast
+		timerNextLunaticGaze:Start()
 	elseif args:IsSpellID(63830, 63881) and self.Options.SetIconOnFearTarget then   -- Malady of the Mind (Death Coil)
 		self:SetIcon(args.destName, 0)
 	elseif spellId == 64465 then -- Shadow Beacon
@@ -774,13 +836,24 @@ function mod:UNIT_DIED(args)
 	end
 end
 
+-- saraUnit is Sara here: read her target at once instead of waiting for the next scan tick
+local function fervorFrom(self, saraUnit)
+	if not fervorCast then return end
+	local elapsed = GetTime() - fervorCast.start
+	if elapsed > SARA_P1_CAST then fervorCast = nil return end
+	if UnitGUID(saraUnit) ~= fervorCast.guid then return end
+	local name = DBM:GetUnitFullName(saraUnit .. "target")
+	if name then self:FervorTarget(name, nil, saraUnit, elapsed) end
+end
+
 -- Seen the moment it is moused over or targeted, not on the next 0.5s scan
 function mod:UPDATE_MOUSEOVER_UNIT()
-	if self.vb.phase >= 2 then readObserved("mouseover") end
+	if self.vb.phase >= 2 then readObserved("mouseover") else fervorFrom(self, "mouseover") end
 end
 
 function mod:UNIT_TARGET(uId)
 	if uId == "player" and self.vb.phase >= 2 then readObserved("target") end
+	if self.vb.phase == 1 then fervorFrom(self, uId .. "target") end -- anyone in the raid turning to Sara
 end
 
 function mod:PLAYER_FOCUS_CHANGED()
@@ -788,7 +861,12 @@ function mod:PLAYER_FOCUS_CHANGED()
 end
 
 function mod:OnSync(msg, payload, sender)
-	if msg == "ObservedHP" then
+	if msg == "FervorTarget" then -- someone moused over Sara mid-cast; only her target acts on it
+		local name = payload and payload:match("^(.-):%d+$")
+		if name == UnitName("player") and fervorCast then
+			self:FervorTarget(name, nil, nil, GetTime() - fervorCast.start)
+		end
+	elseif msg == "ObservedHP" then
 		if not payload or sender == UnitName("player") then return end
 		for tail, pct in payload:gmatch("(%x+):([%d.]+)") do
 			observe("0xF130" .. tail, tonumber(pct), false)

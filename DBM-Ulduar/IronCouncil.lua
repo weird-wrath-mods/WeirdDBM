@@ -11,11 +11,10 @@ mod:RegisterCombat("combat")
 mod:RegisterEventsInCombat(
 	"SPELL_CAST_START 61920 63479 61879 61903 63493 62274 63489 62273 61973",
 	"SPELL_CAST_SUCCESS 63490 62269 61869 63481",
-	"SPELL_AURA_APPLIED 61903 63489 61920 63493 62269 63490 62277 63967 64637 61888 63486 61887 61912 63494 63483 61915",
+	"SPELL_AURA_APPLIED 61903 62274 63489 61920 63493 62269 63490 64637 61888 63486 61887 61912 63494 63483 61915",
 	"SPELL_AURA_APPLIED_DOSE 61920",
 	"SPELL_AURA_REMOVED 64637 61888 63483 61915 61912 63494",
 	"UNIT_DIED",
-	"UNIT_SPELLCAST_SUCCEEDED",
 	"CHAT_MSG_MONSTER_YELL"
 )
 
@@ -62,8 +61,9 @@ local specWarnRuneofShields		= mod:NewSpecialWarningDispel(62274, "MagicDispelle
 local timerRuneofShieldsCD		= mod:NewCDTimer("v27-34", 62274, nil, nil, nil, 5, nil, DBM_COMMON_L.MAGIC_ICON)
 local timerRuneofDeath			= mod:NewCDTimer("v30-40", 63490, nil, nil, nil, 3)
 local timerRuneofPowerCast		= mod:NewCastTimer(1.5, 61973, nil, nil, nil, 5, nil, DBM_COMMON_L.TANK_ICON)
-local timerRuneofPowerCD		= mod:NewCDTimer(60, 61973, nil, nil, nil, 5, nil, DBM_COMMON_L.TANK_ICON)
-local timerRuneofSummoning		= mod:NewCDTimer(30, 62273, nil, nil, nil, 1)
+-- ChromieCraft master (live from 2026-12-01): a logged 1.5s cast, first 16-18s after the pull, then 32-40s cast to cast
+local timerRuneofPowerCD		= mod:NewCDTimer("v32-40", 61973, nil, nil, nil, 5, nil, DBM_COMMON_L.TANK_ICON)
+local timerRuneofSummoning		= mod:NewCDTimer("v30-45", 62273, nil, nil, nil, 1) -- AC: first 20-30s after the second council death, then 30-45s
 
 -- Steelbreaker
 -- High Voltage ... don't know what to show here - 63498
@@ -75,7 +75,7 @@ local warnStaticDisruption		= mod:NewTargetAnnounce(63494, 3)
 local timerOverwhelmingPower	= mod:NewTargetTimer(25, 61888, nil, nil, nil, 5, nil, DBM_COMMON_L.TANK_ICON..DBM_COMMON_L.DEADLY_ICON, nil, 3)
 local timerFusionPunchCD		= mod:NewCDTimer("v15-20", 61903, nil, nil, nil, 5, nil, DBM_COMMON_L.TANK_ICON..DBM_COMMON_L.MAGIC_ICON) --AC: 15s first, then 15-20s cast-to-cast
 local timerFusionPunchCast		= mod:NewCastTimer(3, 61903, nil, nil, nil, 5, nil, DBM_COMMON_L.TANK_ICON..DBM_COMMON_L.MAGIC_ICON)
-local timerFusionPunchActive	= mod:NewTargetTimer(4, 61903, nil, nil, nil, 5, nil, DBM_COMMON_L.TANK_ICON..DBM_COMMON_L.MAGIC_ICON)
+local timerFusionPunchActive	= mod:NewTargetTimer(4, 61903, nil, false, nil, 5, nil, DBM_COMMON_L.TANK_ICON..DBM_COMMON_L.MAGIC_ICON)
 mod:AddSetIconOption("SetIconOnOverwhelmingPower", 61888, false, false, {8})
 mod:AddSetIconOption("SetIconOnStaticDisruption", 63494, false, false, {1, 2, 3, 4, 5, 6, 7})
 
@@ -99,7 +99,7 @@ end
 
 function mod:OnCombatStart(delay)
 	enrageTimer:Start(-delay)
-	timerRuneofPowerCD:Start(30-delay) -- 30s on AC
+	timerRuneofPowerCD:Start("v16-18")
 	timerOverloadCD:Start(-delay) -- 20-40s variance on AC
 	timerRuneofShieldsCD:Start(20-delay)
 	timerFusionPunchCD:Start(15-delay) -- 15s on AC
@@ -115,11 +115,6 @@ function mod:OnCombatEnd()
 		DBM.RangeCheck:Hide(true)	-- AC: force, else restoreRange left by SetBossRange re-shows the frame
 	end
 end
-
---[[function mod:RuneTarget(targetname) --no target indication on AC only UNIT_SPELLCAST_SUCCEEDED 
-	if not targetname then return end
-	warnRuneofPower:Show(targetname)
-	end]]
 
 local function warnStaticDisruptionTargets(self)
 	warnStaticDisruption:Show(table.concat(disruptTargets, "<, >"))
@@ -143,9 +138,10 @@ function mod:SPELL_CAST_START(args)
 	elseif spellId == 62273 then			-- Rune of Summoning
 		warnRuneofSummoning:Show()
 		timerRuneofSummoning:Start()
-	elseif spellId == 61973 then	-- Rune of Power (cast success not fired on Warmane, and not correct to check target after cast either)
-		self:BossTargetScanner(32927, "RuneTarget", 0.1, 16, true, true)--Scan only boss unitIDs, scan only hostile targets
+	elseif spellId == 61973 then	-- Rune of Power: 3.3.5 cast starts name no target
+		warnRuneofPower:Show()
 		timerRuneofPowerCast:Start()
+		timerRuneofPowerCD:Start()
 	end
 end
 
@@ -184,7 +180,7 @@ function mod:SPELL_AURA_APPLIED(args)
 			specwarnRuneofDeath:Show()
 			specwarnRuneofDeath:Play("runaway")
 		end
-	elseif args:IsSpellID(62277, 63967, 63489) and not args:IsDestTypePlayer() then		-- Shield of Runes
+	elseif args:IsSpellID(62274, 63489) and not args:IsDestTypePlayer() then		-- Shield of Runes, the dispellable absorb (62277/63967 is what he gets once it breaks)
 		specWarnRuneofShields:Show(args.destName)
 		specWarnRuneofShields:Play("dispelboss")
 	elseif args:IsSpellID(61920) and self:AntiSpam(3, 2) then --Supercharge (first stack)
@@ -260,7 +256,7 @@ function mod:UNIT_DIED(args)
 			warnRuneofDeathIn10Sec:Schedule(20)
 			timerLightningWhirlFirst:Start()
 		elseif runemasterAlive then
-			timerRuneofSummoning:Start(25)
+			timerRuneofSummoning:Start("v20-30")
 		end
 		timerFusionPunchCast:Cancel()
 		timerFusionPunchCD:Cancel()
@@ -280,19 +276,12 @@ function mod:UNIT_DIED(args)
 			timerRuneofDeath:Start(35)
 			warnRuneofDeathIn10Sec:Schedule(20)
 		elseif runemasterAlive then
-			timerRuneofSummoning:Start(25)
+			timerRuneofSummoning:Start("v20-30")
 		end
 		timerOverload:Cancel()
 		timerOverloadCD:Cancel()
 		timerLightningWhirl:Cancel()
 		timerLightningWhirlFirst:Cancel()
 		timerLightningWhirlCD:Cancel()
-	end
-end
-
-function mod:UNIT_SPELLCAST_SUCCEEDED(_, spellName)
-	if spellName == GetSpellInfo(61973) and self:AntiSpam(3, 3) then	-- Rune of Power
-		warnRuneofPower:Show()
-		timerRuneofPowerCD:Start()
 	end
 end

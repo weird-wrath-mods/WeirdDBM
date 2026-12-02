@@ -18,7 +18,6 @@ mod:RegisterEventsInCombat(
 	"SPELL_AURA_APPLIED 62283 62438 62439 62861 62862 62930 62451 62865",
 	"SPELL_AURA_REMOVED 62519 62861 62438 63571 62589",
 	"UNIT_DIED",
-	"UNIT_SPELLCAST_SUCCEEDED boss1",
 	"CHAT_MSG_RAID_BOSS_EMOTE"
 )
 
@@ -43,10 +42,10 @@ local specWarnLifebinder		= mod:NewSpecialWarningSwitch(62584, "Dps", nil, nil, 
 local specWarnNatureFury		= mod:NewSpecialWarningMoveAway(63571, nil, nil, nil, 1, 2)
 local yellNatureFury			= mod:NewYell(63571)
 
-local timerAlliesOfNature		= mod:NewNextTimer(60, 62678, nil, nil, nil, 1, 62947, DBM_COMMON_L.IMPORTANT_ICON..DBM_COMMON_L.DAMAGE_ICON) --60s on AC
-local timerSimulKill			= mod:NewTimer(10, "TimerSimulKill", nil, nil, nil, 5, DBM_COMMON_L.DAMAGE_ICON, nil, nil, nil, nil, nil, nil, 62678) --10s on AC
-local timerNatureFury			= mod:NewTargetTimer(14, 63571, nil, nil, nil, 3) -- 14s on AC
-local timerLifebinderCD			= mod:NewCDTimer(45, 62584, nil, nil, nil, 1, nil, DBM_COMMON_L.IMPORTANT_ICON) --first 30s repeat 45s on AC
+local timerAlliesOfNature		= mod:NewNextCountTimer(60, 62678, nil, nil, nil, 1, 62947, DBM_COMMON_L.IMPORTANT_ICON..DBM_COMMON_L.DAMAGE_ICON) --60s on AC
+local timerSimulKill			= mod:NewTimer(11, "TimerSimulKill", nil, nil, nil, 5, DBM_COMMON_L.DAMAGE_ICON, nil, nil, nil, nil, nil, nil, 62678) -- AC: each member revives 11s after its own death
+local timerNatureFury			= mod:NewTargetTimer(10, 63571, nil, nil, nil, 3) -- the debuff; the Conservator recasts every 14s
+local timerLifebinderCD			= mod:NewNextTimer(45, 62584, nil, nil, nil, 1, nil, DBM_COMMON_L.IMPORTANT_ICON) -- AC: first 30s, then a fixed 45s
 
 mod:AddRangeFrameOption(8, 63571)
 mod:AddSetIconOption("SetIconOnFury", 63571, false, false, {7, 8})
@@ -58,6 +57,7 @@ local warnPhase2				= mod:NewPhaseAnnounce(2, 3, nil, nil, nil, nil, nil, 2)
 local specWarnNatureBombSummon	= mod:NewSpecialWarningMove(64604) -- Nature Bomb (Summon) - Move away from area of effect when Nature Bomb is summoned
 
 local timerNextNatureBombSummon	= mod:NewNextTimer(18, 64587, 34539, nil, nil, 2) -- 18s on AC
+local timerNatureBombExplosion	= mod:NewCastTimer(6, 64587, 34539, false, nil, 2) -- AC: a bomb explodes 6s after it lands
 
 -- Hard Mode
 mod:AddTimerLine(DBM_COMMON_L.HEROIC_ICON..DBM_CORE_L.HARD_MODE)
@@ -80,6 +80,18 @@ local ROOT_AURAS = {62283, 62438, 62439, 62861, 62862, 62930}
 local rootIcons, rootCount, lastRootAt = {}, 0, 0
 mod:AddSetIconOption("SetIconOnRoots", 62438, true, false, ROOT_ICONS)
 
+mod:AddBoolOption("UnstableBeamSign", true, "announce", nil, nil, nil, 62865)
+
+-- AC: the spots spawn with no cast, first 60s in, then a random 38-48s apart, so the sign covers the 10s in which they
+-- can come (5s before the first, which is fixed) and goes when they spawn.
+local BEAM_FIRST, BEAM_FIRST_LEAD, BEAM_MIN, BEAM_WINDOW = 60, 5, 38, 10
+local beamIcon = select(3, GetSpellInfo(62865))
+local function beamSign(self, duration)
+	if self.Options.UnstableBeamSign then
+		DBM.WarningSign:Show(beamIcon, duration, L.SunBeamsSoon, "Interface\\AddOns\\DBM-VPVEM\\scatter.ogg", true) -- "Spread!"; no countdown, as the spots can come at any point
+	end
+end
+
 mod:GroupSpells(64587, 64604) -- Nature Bomb, internal Nature Bomb summon ID
 
 local adds = {}
@@ -95,20 +107,26 @@ local CONSERVATOR, LASHER = 33203, 32918
 local TRIO = {[33202] = true, [32916] = true, [32919] = true}
 local LASHERS_PER_WAVE, AFTER_CLEARED, AFTER_TRIO, TRIO_REVIVE = 10, 5, 16, 11
 local waveType, lashersDead, trioDownAt = nil, 0, {}
+-- AC: six waves; the tick after the sixth strips Attuned to Nature, so that bar is the start of stage 2.
+-- The label is the bar's key, so every call on the running bar passes it.
+local waveLabel
+local function nextWaveLabel()
+	return mod.vb.waves < 6 and (mod.vb.waves + 1) .. "/6" or DBM_CORE_L.SCENARIO_STAGE:format(2)
+end
 
 -- The server reschedules the next wave to exactly `after` from now, later as well as sooner, so the bar
 -- moves both ways. A trio wipe only does so if the regular wave hasn't come during the 11s before its
 -- wave end (the stale-set check), hence minLeft. Phase 2 has no more waves.
 local function waveCleared(after, minLeft)
-	local left = timerAlliesOfNature:GetRemaining()
+	local left = timerAlliesOfNature:GetRemaining(waveLabel)
 	local apply = mod.vb.phase ~= 2 and left >= (minLeft or 0)
 	if apply then
 		if left > after then
-			timerAlliesOfNature:RemoveTime(left - after) -- keeps the bar's length
+			timerAlliesOfNature:RemoveTime(left - after, waveLabel) -- keeps the bar's length
 		elseif left > 0 then
-			timerAlliesOfNature:AddTime(after - left)
+			timerAlliesOfNature:AddTime(after - left, waveLabel)
 		else -- the wave is overdue (Freya was casting), so the reschedule still holds it back `after`
-			timerAlliesOfNature:Start(after)
+			timerAlliesOfNature:Start(after, waveLabel)
 		end
 	end
 	waveType = nil
@@ -116,7 +134,9 @@ end
 local function newWave(kind)
 	waveType, lashersDead = kind, 0
 	table.wipe(trioDownAt)
-	timerAlliesOfNature:Start()
+	mod.vb.waves = mod.vb.waves + 1
+	waveLabel = nextWaveLabel()
+	timerAlliesOfNature:Start(nil, waveLabel)
 end
 
 -- AC: each living Elder casts Drained of Power on itself 5s after engage; its ability follows from engage
@@ -133,11 +153,13 @@ function mod:OnCombatStart(delay)
 	table.wipe(adds)
 	waveType, lashersDead = nil, 0
 	table.wipe(trioDownAt)
-	timerAlliesOfNature:Start(10-delay) -- 9.9
+	waveLabel = nextWaveLabel()
+	timerAlliesOfNature:Start(10-delay, waveLabel) -- 9.9
 	timerLifebinderCD:Start(30-delay) -- first 30s on AC
 end
 
 function mod:OnCombatEnd(wipe)
+	DBM.WarningSign:Hide(beamIcon)
 	if not wipe then
 		if DBT:GetBar(L.TrashRespawnTimer) then
 			DBT:CancelBar(L.TrashRespawnTimer)
@@ -169,11 +191,7 @@ local BOMB_FIRST, BOMB_EVERY, BOMB_FUSE = 5.5, 18, 6
 function mod:SPELL_CAST_SUCCESS(args)
 	local spellId = args.spellId
 	if args:IsSpellID(62678, 62873) then
-		DBM:AddMsg("Summon Allies of Nature unhidden from combat log. Notify Zidras on Discord or GitHub")
-		self.vb.waves = self.vb.waves + 1
-		if self.vb.waves < 6 then
-			timerAlliesOfNature:Start()
-		end
+		DBM:AddMsg("Summon Allies of Nature unhidden from combat log. Notify Zidras on Discord or GitHub") -- waves are counted from the yells
 	elseif args.spellId == 62619 and self:GetUnitCreatureId(args.sourceName) == 33228 then
 		DBM:AddMsg("Pheromones unhidden from combat log. Notify Zidras on Discord or GitHub")
 		specWarnLifebinder:Show()
@@ -200,11 +218,15 @@ function mod:SPELL_CAST_SUCCESS(args)
 			specWarnNatureBombSummon:Cancel()
 			specWarnNatureBombSummon:Schedule(BOMB_EVERY - BOMB_FUSE)
 			timerNextNatureBombSummon:Start(BOMB_EVERY - BOMB_FUSE)
-			--timerNatureBombExplosion:Start()
+			timerNatureBombExplosion:Schedule(BOMB_EVERY - BOMB_FUSE)
 		end
 	elseif spellId == 62467 then -- Drained of Power: this Elder is alive, so its ability is coming
 		local a = ELDER_ABILITY[self:GetCIDFromGUID(args.sourceGUID)]
 		if a then a[1]:Start(a[2] - 5, a[3]) end
+		if a and a[1] == timerUnstableBeamCD then
+			self:Unschedule(beamSign)
+			self:Schedule(BEAM_FIRST - 5 - BEAM_FIRST_LEAD, beamSign, self, BEAM_FIRST_LEAD)
+		end
 	elseif spellId == 63601 then -- Strengthened Iron Roots
 		DBM:AddMsg("Strengthened Iron Roots unhidden from combat log. Notify Fivebuttons on Discord or GitHub")
 		--if self.vb.phase == 2 then
@@ -220,7 +242,10 @@ function mod:SPELL_AURA_APPLIED(args)
 			yellIronRoots:Yell()
 		end
 		local now = GetTime()
-		if now - lastRootAt > 5 then rootCount = 0 end
+		if now - lastRootAt > 5 then
+			rootCount = 0
+			if args:IsSpellID(62438, 62861) then timerIronRootsCD:Start() end -- Freya's own; her cast is hidden from the combat log
+		end
 		lastRootAt = now
 		rootCount = rootCount + 1
 		local icon = ROOT_ICONS[rootCount]
@@ -231,6 +256,9 @@ function mod:SPELL_AURA_APPLIED(args)
 	elseif args:IsSpellID(62451, 62865) then
 		if self:AntiSpam(20, 62451) then
 			timerUnstableBeamCD:Start()
+			DBM.WarningSign:Hide(beamIcon)
+			self:Unschedule(beamSign)
+			self:Schedule(BEAM_MIN, beamSign, self, BEAM_WINDOW)
 		end
 		if args:IsPlayer() then
 			specWarnUnstableBeam:Show()
@@ -248,7 +276,7 @@ function mod:SPELL_AURA_REMOVED(args)
 		waveType = nil
 		timerNextNatureBombSummon:Start(BOMB_FIRST)
 		specWarnNatureBombSummon:Schedule(BOMB_FIRST)
-		--timerNatureBombExplosion:Start(13.4) -- REVIEW! variance [?] (S3 HM log 2022/07/22) - 13.4
+		timerNatureBombExplosion:Schedule(BOMB_FIRST)
 	elseif args:IsSpellID(unpack(ROOT_AURAS)) then
 		if rootIcons[args.destName] then
 			rootIcons[args.destName] = nil
@@ -277,30 +305,25 @@ function mod:UNIT_DIED(args)
 		for _, t in pairs(trioDownAt) do
 			if now - t < TRIO_REVIVE then down = down + 1 end
 		end
-		if down >= 3 then waveCleared(AFTER_TRIO, TRIO_REVIVE) end
+		if down >= 3 then
+			timerSimulKill:Stop()
+			waveCleared(AFTER_TRIO, TRIO_REVIVE)
+		else -- the first still down is the next to get up, unless the rest fall before it does
+			local first = now
+			for _, t in pairs(trioDownAt) do
+				if now - t < TRIO_REVIVE and t < first then first = t end
+			end
+			timerSimulKill:Start(first + TRIO_REVIVE - now)
+			if down == 1 then
+				warnSimulKill:Show()
+			end
+		end
 	end
 	if cid == 33202 or cid == 32916 or cid == 32919 then
 		if self.Options.HealthFrame then
 			DBM.BossHealth:RemoveBoss(cid)
 		end
-		if self:AntiSpam(17, 1) then
-			timerSimulKill:Start()
-			warnSimulKill:Show()
-		end
 		adds[cid] = nil
-		local counter = 0
-		for _, _ in pairs(adds) do
-			counter = counter + 1
-		end
-		if counter == 0 then
-			timerSimulKill:Stop()
-		end
-	end
-end
-
-function mod:UNIT_SPELLCAST_SUCCEEDED(_, spellName)
-	if spellName == GetSpellInfo(62438) then
-		timerIronRootsCD:Start()
 	end
 end
 

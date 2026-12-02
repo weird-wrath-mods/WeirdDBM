@@ -20,7 +20,7 @@ mod:RegisterEventsInCombat(
 )
 
 -- General
-local enrageTimerStage1				= mod:NewBerserkTimer(300, nil, DBM_CORE_L.GENERIC_TIMER_BERSERK..": "..DBM_CORE_L.SCENARIO_STAGE:format(1), nil, false) -- berserk default OFF
+local enrageTimerStage1				= mod:NewBerserkTimer(320, nil, DBM_CORE_L.GENERIC_TIMER_BERSERK..": "..DBM_CORE_L.SCENARIO_STAGE:format(1), nil, false) -- berserk default OFF; server: arena starts 20s after the pull yell, then 5min to reach him
 local enrageTimerStage2				= mod:NewBerserkTimer(300, nil, DBM_CORE_L.GENERIC_TIMER_BERSERK..": "..DBM_CORE_L.SCENARIO_STAGE:format(2), nil, false) -- berserk default OFF
 mod:AddRangeFrameOption("8")
 
@@ -35,6 +35,9 @@ local specWarnLightningShock		= mod:NewSpecialWarningMove(62017, nil, nil, nil, 
 
 local timerStormhammerCast			= mod:NewCastTimer(2, 62042, nil, nil, nil, 3)
 local timerStormhammerCD 			= mod:NewCDTimer(16, 62042, nil, nil, nil, 3)
+-- the arena opens 20s after the pull yell with a Dark Rune Warbringer jumping down from a balcony; it lands at about
+-- 22s, 6s before the first Stormhammer (28s)
+local timerFirstAdd				= mod:NewTimer(22, "TimerFirstAdd", "Interface\\Icons\\Ability_Warrior_Charge", nil, nil, 1)
 
 mod:AddSetIconOption("SetIconOnRuneDetonation", 62527, false, false, {7})
 
@@ -85,13 +88,16 @@ mod:GroupSpells(62526, 62527) -- Rune of Detonation
 mod:GroupSpells("at3183", 62507) -- Lose Your Illusion (25 player), Touch of Dominion
 
 local lastcharge = {}
+local strikeSlot, strikeDue, strikeSafe, lastChain = nil, 0, false, 0 -- slot is nil when stage 2's start wasn't seen
 mod.vb.isHardMode = false
 
 function mod:OnCombatStart()
 	self:SetStage(1)
 	self.vb.isHardMode = false
+	strikeSlot = nil
 	enrageTimerStage1:Start()
-	timerStormhammerCD:Start(28) 
+	timerStormhammerCD:Start(28)
+	timerFirstAdd:Start()
 	if self.Options.RangeFrame then
 		DBM.RangeCheck:Show(8)
 	end
@@ -103,14 +109,34 @@ local function sortFails1C(e1, e2)
 	return (lastcharge[e1] or 0) > (lastcharge[e2] or 0)
 end
 
--- AC: the strike event repeats on a flat 20s whether or not the strike goes off. It queues on the next
--- swing, and a Chain Lightning started before that swing cancels it with nothing logged (one due mid-cast
--- waits and lands after). Logs: every strike within 1.4s of a fixed 20s grid. So the bar runs the script's
--- cycle, "Possible", and each real strike re-anchors it.
-local STRIKE_EVERY = 20
+-- AC: strikes are due 8s into stage 2, then every 20s, and land on the next swing (logs: 0-1.8s later). Chain Lightning
+-- is due 13s in, then every 15s, so every third strike (28s, 88s, 148s) is due with one, and is lost, unlogged, if it
+-- was queued first (27 of 88 lost; all 185 others landed). Nothing seen beforehand tells which. Once a strike lands
+-- after its slot's Chain Lightning started, it runs behind Chain Lightning and later ones weren't lost.
+local STRIKE_FIRST, STRIKE_EVERY = 8, 20
+local function strikeBar(time)
+	strikeDue = GetTime() + time
+	timerUnbalancingStrike:Start(time)
+	if not strikeSlot or (strikeSlot % 3 == 1 and not strikeSafe) then
+		timerUnbalancingStrike:UpdateName(L.PossibleUnbalancingStrike)
+	end
+end
 local function strikeCycle(self)
-	timerUnbalancingStrike:Start(STRIKE_EVERY)
+	strikeSlot = strikeSlot and strikeSlot + 1
+	strikeBar(STRIKE_EVERY)
 	self:Schedule(STRIKE_EVERY, strikeCycle, self)
+end
+local function strikeLanded(self)
+	local now = GetTime()
+	if not strikeSlot then -- no grid to run on, so go by the strikes
+		self:Unschedule(strikeCycle)
+		strikeCycle(self)
+		return
+	end
+	-- the cycle has already moved on to the next slot, unless the strike beat it by a frame
+	local due = strikeDue - now > STRIKE_EVERY / 2 and strikeDue - STRIKE_EVERY or strikeDue
+	local slot = due == strikeDue and strikeSlot or strikeSlot - 1
+	if slot % 3 == 1 and lastChain > due - 1 then strikeSafe = true end
 end
 
 function mod:OnCombatEnd()
@@ -140,11 +166,14 @@ function mod:SPELL_CAST_START(args)
 	elseif args:IsSpellID(62597, 62605) then	-- Frost Nova by Sif
 		timerFrostNovaCast:Start()
 		timerFrostNova:Start()
-		if self:AntiSpam(5, 2) then
-			timerFBVolley:AddTime(5) --Frostnova delays volley by 5s on AC
+		-- the Nova delays Sif's pending Volley by 5s; with no Volley bar yet (her first Nova comes before her
+		-- first Volley), AddTime would start a stray 5s bar
+		if self:AntiSpam(5, 2) and timerFBVolley:GetRemaining() > 0 then
+			timerFBVolley:AddTime(5)
 		end
 	elseif args:IsSpellID(64390, 62131) then	-- Chain Lightning by Thorim
 		timerChainLightning:Start()
+		lastChain = GetTime()
 	end
 end
 
@@ -159,8 +188,7 @@ function mod:SPELL_CAST_SUCCESS(args)
 		timerLightningCharge:Start()
 		chargeLanded(self)
 	elseif spellId == 62130 then	-- Unbalancing Strike
-		self:Unschedule(strikeCycle)
-		strikeCycle(self)
+		strikeLanded(self)
 	elseif args:IsSpellID(62580, 62604) then	-- Frostbolt Volley by Sif
 		timerFBVolley:Start()
 	end
@@ -246,5 +274,9 @@ function mod:OnSync(event)
 		enrageTimerStage2:Start(300)
 		timerLightningCharge:Start(17.5 - CHARGE_WINDUP)
 		self:Schedule(17.5 - CHARGE_WINDUP, chargeWindup, self)
+		strikeSlot, strikeSafe, lastChain = 0, false, 0
+		strikeBar(STRIKE_FIRST)
+		self:Unschedule(strikeCycle)
+		self:Schedule(STRIKE_FIRST, strikeCycle, self)
 	end
 end

@@ -10,8 +10,8 @@ mod:RegisterCombat("combat")
 
 mod:RegisterEventsInCombat(
 	"SPELL_CAST_START 62661 62662",
-	"SPELL_CAST_SUCCESS 62660 63276 63364",
-	"SPELL_AURA_APPLIED 62662",
+	"SPELL_CAST_SUCCESS 62660 63276",
+	"SPELL_AURA_APPLIED 62662 63364",
 	"SPELL_AURA_REMOVED 62662",
 	"SPELL_INTERRUPT 62661",
 	"UNIT_DIED",
@@ -79,6 +79,15 @@ local function animusBar(self)
 	shownAnimus = at
 end
 
+-- AC: with hard mode still on, the 6th vapor holds every one of his events back 12s (DelayEvents(12s))
+local function sixthVapor(self)
+	if not self.vb.hardmodeLost then
+		timerShadowCrashCD:AddTime(12)
+		timerMarkoftheFacelessCD:AddTime(12)
+		timerNextSurgeofDarkness:AddTime(12)
+	end
+end
+
 local vaporDue
 vaporDue = function(self)
 	local now = GetTime()
@@ -91,6 +100,7 @@ vaporDue = function(self)
 	self.vb.vapors = self.vb.vapors + 1
 	self.vb.nextVapor = now + VAPOR_EVERY
 	if self.vb.vapors < 6 then self:Schedule(VAPOR_EVERY, vaporDue, self) end
+	if self.vb.vapors == 6 then sixthVapor(self) end
 	animusBar(self)
 end
 
@@ -151,7 +161,7 @@ function mod:SPELL_CAST_START(args)
 		end
 		timerSearingFlamesCast:Start()
 	elseif spellId == 62662 then
-		if self:IsTanking("player", "boss1", nil, true) then--Player is current target
+		if self:IsTanking("player", nil, nil, true, args.sourceGUID) then--Player is current target
 			specWarnSurgeDarkness:Show()
 			specWarnSurgeDarkness:Play("defensive")
 		end
@@ -202,9 +212,6 @@ function mod:SPELL_CAST_SUCCESS(args)
 		else
 			warnLeechLife:Show(args.destName)
 		end
-	elseif spellId == 63364 then
-		specWarnAnimus:Show()
-		specWarnAnimus:Play("bigmob")
 	end
 end
 
@@ -212,6 +219,9 @@ function mod:SPELL_AURA_APPLIED(args)
 	local spellId = args.spellId
 	if spellId == 62662 then	-- Surge of Darkness
 		timerSurgeofDarkness:Start()
+	elseif spellId == 63364 and self:AntiSpam(10, 2) then	-- Saronite Barrier: a triggered self-cast, so the aura is the sure sign; one call per Animus
+		specWarnAnimus:Show()
+		specWarnAnimus:Play("bigmob")
 --[[elseif spellId == 63276 then	-- Mark of the Faceless
 		if self.Options.SetIconOnLifeLeach then
 			self:SetIcon(args.destName, 7, 10)
@@ -304,6 +314,7 @@ function mod:OnSync(msg)
 		local n = math.floor((GetTime() - pullTime) / VAPOR_EVERY + 0.5)
 		warnSaroniteVapor:Show(n)
 		if n >= 1 and n <= 6 then
+			if n == 6 and self.vb.vapors < 6 then sixthVapor(self) end -- the emote beat the schedule
 			self:Unschedule(vaporDue)
 			self.vb.vapors, self.vb.nextVapor = n, GetTime() + VAPOR_EVERY
 			if n < 6 then self:Schedule(VAPOR_EVERY, vaporDue, self) end
