@@ -6,7 +6,7 @@ mod.isTrashMod = true
 
 mod:RegisterEvents(
 	"SPELL_CAST_START 63527 64944 63722 62344 62325 62932",
-	"SPELL_CAST_SUCCESS 64717 64897 64968 64847 64988 64779",
+	"SPELL_CAST_SUCCESS 64717 65241 64897 64968 64847 64988 64779",
 	"SPELL_AURA_APPLIED 63539 63630 64740 64903 64970 64989 62310 62928",
 	"SPELL_AURA_REMOVED 62310 62928",
 	"SPELL_DAMAGE 64940",
@@ -76,7 +76,11 @@ end
 
 function mod:SPELL_CAST_SUCCESS(args)
 	local spellId = args.spellId
-	if spellId == 64717 then -- a channel: only its cast success is logged
+	-- a boarded Arachnopod casts these from its vehicle bar; on a shared-faction server another faction's
+	-- spider still reads hostile, so test who controls it, not its reaction
+	if (spellId == 64717 or spellId == 65241 or spellId == 64779) and bit.band(args.sourceFlags or 0, COMBATLOG_OBJECT_CONTROL_PLAYER) ~= 0 then
+		return
+	elseif spellId == 64717 or spellId == 65241 then -- a channel: only its cast success is logged
 		specWarnFlameSpray:Show()
 		specWarnFlameSpray:Play("shockwave")
 	elseif (spellId == 64897 or spellId == 64968) and self:CheckInterruptFilter(args.sourceGUID, false, true) then
