@@ -160,6 +160,7 @@ L:SetOptionLocalization({
 	CooldownPlanLock		= "Lock the card and timeline in place",
 	StarBarsLock			= "Lock the star health bars in place",
 	BigBangSign				= "Show alarm icon for $spell:64584 cast",
+	AttackPowerSign			= "Show alarm icon when Algalon has no attack power debuff and it's yours to cast (warriors and bears, then warlocks, then cats)",
 	BigBangEarly			= "Show next $spell:64584 timer and alert |cffd696ff%d|r seconds sooner" -- the timeline's Big Bang name colour (CooldownPlan.lua's BANG_TEXT)
 })
 
@@ -174,6 +175,9 @@ L:SetMiscLocalization({
 	CollapsingStars			= "Collapsing Stars",
 	FightPlan				= "Fight plan",
 	MoveCooldownPlan		= "Move the card and timeline",
+	DemoShoutSign			= "DEMO SHOUT",
+	WeaknessSign			= "WEAKNESS",
+	DemoRoarSign			= "DEMO ROAR",
 	MoveStarBars			= "Move the star health bars",
 	-- what each group is for, shown under its title when collapsed (DBM-GUI's GroupDesc<group name>)
 	["GroupDescCollapsing Star"] = "Health bars for each Collapsing Star, shows hp to take off to pop them at safest times. Mouse over stars to mark them, each star |cffff2020MUST|r be seen once before marking can occur.",

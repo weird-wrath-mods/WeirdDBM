@@ -75,6 +75,7 @@ local timerBigBangCast			= mod:NewCastTimer(8, 64584, nil, nil, nil, 2, nil, DBM
 mod:GroupSpells(64584, "BigBangSign", "BigBangEarly")
 mod:AddBoolOption("BigBangSign", true)
 mod:AddSliderOption("BigBangEarly", 0, 5, 1, 0)
+mod:AddBoolOption("AttackPowerSign", true)
 local timerNextCollapsingStar	= mod:NewTimer(60, "NextCollapsingStar", "Interface\\Icons\\INV_Enchant_EssenceCosmicGreater", nil, nil, 2, DBM_COMMON_L.HEALER_ICON)
 local timerCDCosmicSmash		= mod:NewCDTimer(25.5, 64596, nil, nil, nil, 3)
 local timerCastCosmicSmash		= mod:NewCastTimer(4.5, 64596)
@@ -647,8 +648,10 @@ local function matches(msg, str)
 	return str ~= nil and (msg == str or msg:find(str, nil, true) ~= nil)
 end
  
+local bigBangUntil = 0 -- the Big Bang sign has the icon until then
 -- sweep: how long the sign counts down, to the cast's end
 local function bigBangAlert(sweep)
+	bigBangUntil = GetTime() + sweep
 	specWarnBigBang:Show()
 	if mod.Options.BigBangSign then DBM.WarningSign:Show(bigBangIcon, sweep, bigBangName:upper(), "Interface\\AddOns\\DBM-Core\\sounds\\alarm1.wav") end -- the sweep times the cast for the raid
 	if mod:IsTank() then
@@ -673,6 +676,115 @@ local function scheduleBigBang(due)
 	if earlyBy > 0 then mod:Schedule(due - earlyBy, earlyBigBang) end
 end
 
+-- The attack power debuff sign: shown while Algalon has none of these, and for the last seconds of one. It's for every
+-- living warrior and feral in bear form (a shout and a roar are the same 411); with none, the warlocks, and from the
+-- first curse on only whoever cast it; a cat last, who has to leave the form for it.
+-- They don't stack: the strongest removes the others whole (spell_group 1062; measured on the server 2026-12-18).
+-- Vindication (574) removes all but a 5/5 shout or roar (575) and comes by itself, so it counts as cover and is never
+-- counted down: a weaker cast into it does nothing, and it renews itself at any moment.
+local AP_SOUND = "Sound\\Spells\\SonicHornCast.wav"
+local AP_SOON = 3 -- seconds left on a debuff when the sign starts to count it down
+local AP_SWAP = 0.3 -- one debuff replacing another leaves him without for up to 0.25s in the raid logs
+local VINDICATION, CURSE = GetSpellInfo(26017), GetSpellInfo(50511)
+local AP_CASTS = {GetSpellInfo(47437), GetSpellInfo(48560), GetSpellInfo(24423), CURSE} -- shout, roar, a pet's screech
+local AP_JOBS = { -- class -> icon, label
+	WARRIOR = {select(3, GetSpellInfo(47437)), L.DemoShoutSign},
+	WARLOCK = {select(3, GetSpellInfo(50511)), L.WeaknessSign},
+	DRUID = {select(3, GetSpellInfo(48560)), L.DemoRoarSign},
+}
+local apUnit, apGone, apCurser, apShown -- his unit, since when he has none, the curse's caster, the sign's state
+
+-- Someone in a Black Hole isn't visible, and can't reach him either
+local function canCast(uId)
+	return uId and UnitIsConnected(uId) and UnitIsVisible(uId) and not UnitIsDeadOrGhost(uId)
+end
+
+-- ponytail: a caster druid in bear form counts for the others too, as their spec isn't known for sure
+local function isBear(uId)
+	return UnitPowerType(uId) == 1 -- rage
+end
+
+local function anyCanCast(class, bear)
+	for uId in DBM:GetGroupMembers() do
+		if select(2, UnitClass(uId)) == class and canCast(uId) and (not bear or isBear(uId)) then return true end
+	end
+end
+
+local function isMyJob(class)
+	if not canCast("player") then return false end
+	local feral = class == "DRUID" and (mod:IsTank() or mod:IsMeleeDps())
+	if class == "WARRIOR" or feral and isBear("player") then return true end
+	if anyCanCast("WARRIOR") or anyCanCast("DRUID", true) then return false end
+	if class == "WARLOCK" then
+		return not apCurser or apCurser == UnitName("player") or not canCast(DBM:GetRaidUnitId(apCurser))
+	end
+	return feral and not anyCanCast("WARLOCK")
+end
+
+local function isAlgalon(uId)
+	return UnitExists(uId) and mod:GetUnitCreatureId(uId) == 32871
+end
+
+local function findAlgalon()
+	if apUnit and isAlgalon(apUnit) then return apUnit end
+	apUnit = nil
+	for _, uId in ipairs({"target", "focus", "targettarget"}) do
+		if isAlgalon(uId) then apUnit = uId return uId end
+	end
+	for uId in DBM:GetGroupMembers() do
+		if isAlgalon(uId .. "target") then apUnit = uId .. "target" return apUnit end
+	end
+end
+
+-- "gone": he has none; "soon": the one he has runs out in (second value) seconds; nil: no sign
+local function apState(now, class)
+	local uId = findAlgalon()
+	if not uId or UnitDebuff(uId, VINDICATION) then
+		apGone = nil
+		return
+	end
+	local ends
+	for _, name in ipairs(AP_CASTS) do
+		local found, _, _, _, _, _, expires, caster = UnitDebuff(uId, name)
+		if found then
+			ends = expires
+			if name == CURSE and caster then apCurser = UnitName(caster) end
+		end
+	end
+	if ends then
+		apGone = nil
+		if ends > 0 and ends - now <= AP_SOON and isMyJob(class) then return "soon", math.max(ends - now, 0.1) end
+		return
+	end
+	apGone = apGone or now
+	if (apShown or now - apGone >= AP_SWAP) and isMyJob(class) then return "gone" end
+end
+
+local function apSign()
+	local _, class = UnitClass("player")
+	local job = AP_JOBS[class]
+	if not job then return end
+	mod:Schedule(0.1, apSign)
+	local now = GetTime()
+	local state, left = apState(now, class)
+	if now < bigBangUntil or not mod.Options.AttackPowerSign then state = nil end
+	if state == apShown then return end
+	local sound = not apShown and AP_SOUND or nil -- once, as the sign comes up: a countdown that runs out stays quiet
+	if apShown then DBM.WarningSign:Hide(job[1]) end
+	apShown = state
+	if state == "gone" then
+		DBM.WarningSign:Show(job[1], 600, job[2], sound, true) -- until it's hidden: longer than the fight
+	elseif state == "soon" then
+		DBM.WarningSign:Show(job[1], left, job[2], sound)
+	end
+end
+
+local function stopApSign()
+	mod:Unschedule(apSign)
+	if apShown then DBM.WarningSign:Hide(AP_JOBS[select(2, UnitClass("player"))][1]) end
+	apUnit, apGone, apCurser, apShown = nil, nil, nil, nil
+end
+
 -- the fight's timers from the end of the intro; elapsed: how long ago that was
 function mod:startTimers(elapsed)
 	elapsed = elapsed or 0
@@ -684,6 +796,9 @@ function mod:startTimers(elapsed)
 	announcePreBigBang:Cancel()
 	announcePreBigBang:Schedule(80 - elapsed)
 	enrageTimer:Start(360 - elapsed)
+	stopApSign()
+	bigBangUntil = 0
+	self:Schedule(0.1, apSign)
 end
 
 local starUpdate -- registered per pull: EndCombat drops it
@@ -779,6 +894,7 @@ function mod:OnCombatEnd()
 	DBM.CooldownPlan.StarKillSafe = nil
 	DBM.BossHealth:Clear()
 	DBM.WarningSign:Hide(bigBangIcon)
+	stopApSign()
 end
 
 function mod:SPELL_CAST_START(args)
@@ -788,6 +904,7 @@ function mod:SPELL_CAST_START(args)
 		announcePreBigBang:Schedule(80.5)
 		-- warned early (a cast later than 10s past that is warned again): the sign's sweep is lined up with the real cast, quietly
 		if earlyAt and GetTime() - earlyAt < 10 then
+			bigBangUntil = GetTime() + 8
 			if self.Options.BigBangSign then DBM.WarningSign:Show(bigBangIcon, 8, bigBangName:upper()) end
 		else
 			bigBangAlert(8)
