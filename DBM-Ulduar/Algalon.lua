@@ -686,7 +686,7 @@ local AP_SOUND = "Sound\\Spells\\SonicHornCast.wav"
 local AP_SOON = 3 -- seconds left on a debuff when the sign starts to count it down
 local AP_SWAP = 0.3 -- one debuff replacing another leaves him without for up to 0.25s in the raid logs
 local VINDICATION, CURSE = GetSpellInfo(26017), GetSpellInfo(50511)
-local AP_CASTS = {GetSpellInfo(47437), GetSpellInfo(48560), GetSpellInfo(24423), CURSE} -- shout, roar, a pet's screech
+local AP_CASTS = {GetSpellInfo(47437), GetSpellInfo(48560), CURSE} -- shout, roar
 local AP_JOBS = { -- class -> icon, label
 	WARRIOR = {select(3, GetSpellInfo(47437)), L.DemoShoutSign},
 	WARLOCK = {select(3, GetSpellInfo(50511)), L.WeaknessSign},
@@ -736,17 +736,25 @@ local function findAlgalon()
 	end
 end
 
+-- When it ends (0: never) and who cast it. One that ended while we were phased out stays in the client's list if he has
+-- no other aura when we come back (the server doesn't send an empty list), so one past its end counts as gone.
+local function debuffOn(uId, name, now)
+	local found, _, _, _, _, _, expires, caster = UnitDebuff(uId, name)
+	expires = expires or 0
+	if found and (expires == 0 or expires > now) then return expires, caster end
+end
+
 -- "gone": he has none; "soon": the one he has runs out in (second value) seconds; nil: no sign
 local function apState(now, class)
 	local uId = findAlgalon()
-	if not uId or UnitDebuff(uId, VINDICATION) then
+	if not uId or debuffOn(uId, VINDICATION, now) then
 		apGone = nil
 		return
 	end
 	local ends
 	for _, name in ipairs(AP_CASTS) do
-		local found, _, _, _, _, _, expires, caster = UnitDebuff(uId, name)
-		if found then
+		local expires, caster = debuffOn(uId, name, now)
+		if expires then
 			ends = expires
 			if name == CURSE and caster then apCurser = UnitName(caster) end
 		end
