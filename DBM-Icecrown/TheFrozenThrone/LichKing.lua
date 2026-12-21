@@ -624,9 +624,21 @@ function mod:SPELL_AURA_REMOVED(args)
 end
 ]]
 
+-- Once per wave, from whichever comes first: the combat log summon, which needs no target, or the unit event
+local function valkyrWave(self)
+	if not self:AntiSpam(15, 4) then return end
+	table.wipe(valkyrTargets)	-- reset valkyr cache for next round
+	grabIcon = 2
+	self.vb.valkIcon = 2
+	self.vb.valkyrWaveCount = self.vb.valkyrWaveCount + 1
+	warnSummonValkyr:Show(self.vb.valkyrWaveCount)
+	timerSummonValkyr:Start(nil, self.vb.valkyrWaveCount+1)
+end
+
 function mod:SPELL_SUMMON(args)
 	local spellId = args.spellId
 	if spellId == 69037 then -- Summon Val'kyr
+		valkyrWave(self) -- before the icons below, which it resets
 		if self.Options.ShowFrame then
 			self:CreateFrame()
 		end
@@ -840,13 +852,8 @@ end
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, spellName)
 --	if spellName == soulshriek and mod:LatencyCheck() then
 --		self:SendSync("SoulShriek", UnitGUID(uId))
-	if (spellName == GetSpellInfo(74361) or spellName == GetSpellInfo(69037)) and self:AntiSpam(5, 4) then -- Summon Val'kyr Periodic (10H, 25N, 25H) | Summon Val'kyr (10N)
-		table.wipe(valkyrTargets)	-- reset valkyr cache for next round
-		grabIcon = 2
-		self.vb.valkIcon = 2
-		self.vb.valkyrWaveCount = self.vb.valkyrWaveCount + 1
-		warnSummonValkyr:Show(self.vb.valkyrWaveCount)
-		timerSummonValkyr:Start(nil, self.vb.valkyrWaveCount+1)
+	if spellName == GetSpellInfo(74361) or spellName == GetSpellInfo(69037) then -- Summon Val'kyr Periodic (10H, 25N, 25H) | Summon Val'kyr (10N)
+		valkyrWave(self)
 	--[[
 	elseif spellName == GetSpellInfo(73654) then -- Harvest Souls (Heroic)
 		specWarnHarvestSouls:Show()

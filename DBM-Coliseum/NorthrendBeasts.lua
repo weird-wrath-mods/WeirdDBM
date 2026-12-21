@@ -21,7 +21,7 @@ mod:RegisterEvents(
 	"CHAT_MSG_MONSTER_YELL"
 )
 mod:RegisterEventsInCombat(
-	"SPELL_CAST_START 66313 66330 67647 67648 67649 66794 67644 67645 67646 66821 66818 66901 67615 67616 67617 66902 67627 67628 67629",
+	"SPELL_CAST_START 66313 66330 67647 67648 67649 66794 67644 67645 67646 66821 66818 66901 67615 67616 67617 66902 67627 67628 67629 66683 67660 67661 67662",
 	"SPELL_CAST_SUCCESS 67641 66883 67642 67643 66824 67612 67613 67614 66879 67624 67625 67626 66689 67650 67651 67652",
 	"SPELL_AURA_APPLIED 67477 66331 67478 67479 67657 66759 67658 67659 66823 67618 67619 67620 66869 66758 66636 68335",
 	"SPELL_AURA_APPLIED_DOSE 67477 66331 67478 67479 66636",
@@ -227,6 +227,13 @@ function mod:WormsSubmerge()
 	self:ScheduleMethod(5, "WormsEmerge")
 end]]
 
+-- From the combat log: AC gives Icehowl no boss1 unit, so the unit event is only the backup
+local function massiveCrash(self)
+	if not self:AntiSpam(5, "MassiveCrash") then return end
+	timerBreathCD:Cancel()
+	timerNextCrash:Start()
+end
+
 function mod:SPELL_CAST_START(args)
 	local spellId = args.spellId
 	if spellId == 66313 then									-- FireBomb (Impaler)
@@ -251,6 +258,8 @@ function mod:SPELL_CAST_START(args)
 	elseif args:IsSpellID(66902, 67627, 67628, 67629) then		-- Burning Spray
 		self.vb.burnIcon = 1
 		timerBurningSprayCD:Start()
+	elseif args:IsSpellID(66683, 67660, 67661, 67662) then		-- Massive Crash
+		massiveCrash(self)
 	end
 end
 
@@ -503,8 +512,7 @@ end
 
 function mod:UNIT_SPELLCAST_START(_, spellName)
 	if spellName == GetSpellInfo(66683) then -- Massive Crash
-		timerBreathCD:Cancel()
-		timerNextCrash:Start()
+		massiveCrash(self)
 	end
 end
 

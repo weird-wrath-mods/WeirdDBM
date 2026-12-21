@@ -211,7 +211,7 @@ local fervorName, _, fervorIcon = GetSpellInfo(63138)
 --applies and the way back up cancels (63993), so the buff is the brain room check
 local illusionRoom = GetSpellInfo(63988)
 local madnessIcon = select(3, GetSpellInfo(64059))
-local MADNESS_CAST, MADNESS_GET_OUT = 60, 5
+local MADNESS_CAST, MADNESS_GET_OUT = 60, 7
 
 local function playerNearSara()
 	--an open world map may be showing another floor; leave it be and read whatever it gives

@@ -96,10 +96,17 @@ function mod:OnCombatEnd()
 	end
 end
 
+local function pungentBlightDone(self)
+	if self:AntiSpam(5, "PungentBlight") then
+		timerInhaledBlight:Start()
+	end
+end
+
 function mod:SPELL_CAST_START(args)
 	if args:IsSpellID(69195, 71219, 73031, 73032) then	-- Pungent Blight
 		specWarnPungentBlight:Show()
 		specWarnPungentBlight:Play("aesoon")
+		self:Schedule(3, pungentBlightDone, self) -- 3s cast; AC gives Festergut no boss1 unit, so the unit event is only the backup
 	end
 end
 
@@ -193,6 +200,6 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, spellName)
 			timerGooCD:Start(15)--30 seconds in between goos on 10 man heroic
 		end
 	elseif spellName == GetSpellInfo(73032) then -- Pungent Blight
-		timerInhaledBlight:Start()
+		pungentBlightDone(self)
 	end
 end

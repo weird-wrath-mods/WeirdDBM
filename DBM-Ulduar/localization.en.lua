@@ -452,7 +452,7 @@ L:SetOptionLocalization({
 	SpecWarnGuardianLow				= "Show special warning when Guardian (Phase 1) is low (for DPS)",
 	WarnBrainPortalSoon				= "Show pre-warning for Brain Portal",
 	SpecWarnMadnessOutNow			= "Show special warning shortly before $spell:64059 ends, while you are in the brain room",
-	MadnessGetOutSign				= "Show a GET OUT warning icon 5s before $spell:64059 ends, while you are in the brain room",
+	MadnessGetOutSign				= "Show a GET OUT warning icon 7s before $spell:64059 ends, while you are in the brain room",
 	FervorGetOutSign				= "Show a GET OUT warning icon when $spell:63138 is cast on you and while it is on you, if you are within 20 yards of Sara (not for tanks)",
 	SpecWarnBrainPortalSoon			= "Show special warning for next Brain Portal",
 	NextPortal						= "Show timer for next Brain Portal",

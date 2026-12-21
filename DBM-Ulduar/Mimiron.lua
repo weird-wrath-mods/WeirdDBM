@@ -287,9 +287,25 @@ function mod:OnCombatEnd()
 	end
 end
 
+-- From the combat log, which needs no target; UNIT_SPELLCAST_START backs it up, since a log once missed a cast start
+local function shockBlast(self)
+	if not self:AntiSpam(3, 4) then return end
+	specWarnShockBlast:Show()
+	specWarnShockBlast:Play("runout")
+	timerShockBlast:Start()
+	timerNextShockBlast:Start()
+	timerProximityMines:Start(8)
+	if self.Options.RangeFrame then
+		DBM.RangeCheck:SetBossRange(15, self:GetBossUnitByCreatureId(33432))
+		self:Schedule(4.5, ResetRange, self)
+	end
+end
+
 function mod:SPELL_CAST_START(args)
 	local spellId = args.spellId
-	if args:IsSpellID(64529, 62997) then	-- Plasma Blast
+	if spellId == 63631 then	-- Shock Blast
+		shockBlast(self)
+	elseif args:IsSpellID(64529, 62997) then	-- Plasma Blast
 		-- cast by the turret (34071), so the tank check needs the body; no boss1 here, so find it through raid targets
 		local leviUnit = DBM:GetUnitIdFromCID(33432)
 		if leviUnit and self:IsTanking("player", leviUnit, nil, true, nil, true) then
@@ -378,16 +394,8 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, spellName)
 end
 
 function mod:UNIT_SPELLCAST_START(_, spellName)
-	if spellName == GetSpellInfo(63631) and self:AntiSpam(3, 4) then -- Shock Blast. Used UNIT event instead since I have a log where CLEU missed one SCStart
-		specWarnShockBlast:Show()
-		specWarnShockBlast:Play("runout")
-		timerShockBlast:Start()
-		timerNextShockBlast:Start()
-		timerProximityMines:Start(8)
-		if self.Options.RangeFrame then
-			DBM.RangeCheck:SetBossRange(15, self:GetBossUnitByCreatureId(33432))
-			self:Schedule(4.5, ResetRange, self)
-		end
+	if spellName == GetSpellInfo(63631) then -- Shock Blast
+		shockBlast(self)
 	end
 end
 
