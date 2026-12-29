@@ -2475,7 +2475,7 @@ end
 --WeirdDBM one-time default migrations. When a push changes a mod option default, list it here under a NEW rev
 --and bump WEIRD_DEFAULT_REV. Each (mod, option) is force-reset to its current default exactly once per scope, then
 --never touched again (a later rev only replays its own options, so user re-customizations from earlier revs stick).
-local WEIRD_DEFAULT_REV = 19
+local WEIRD_DEFAULT_REV = 20
 local weirdDefaultMigrations = {
 	[1] = {
 		Patchwerk = {"timer_berserk"},
@@ -2575,6 +2575,10 @@ local weirdDefaultMigrations = {
 	[19] = {
 		-- Fusion Punch debuff bar default OFF (its cooldown and cast bars stay)
 		IronCouncil = {"Timer61903target"},
+	},
+	[20] = {
+		-- Mimiron Heat Wave bar: was healers, now paladins (their cooldowns answer it) and leader/assists (who call them)
+		Mimiron = {"Timer64533cdcount"},
 	},
 }
 
@@ -2736,8 +2740,25 @@ function DBM:LoadModOptions(modId, inCombat, first, profileName, profileID)
 	table.wipe(checkDuplicateObjects)
 end
 
+--Tank/healer/dispel defaults the user hasn't set by hand follow the spec: checked at every engage, as the spec at the
+--pull is the one doing the fight, and on a spec swap as a backup for anything read before the pull
+function DBM:RefreshSpecDefaults(mod)
+	local options, defaults = mod.Options, mod.DefaultOptions
+	if not options or not defaults then return end
+	for option, default in pairs(defaults) do
+		if type(default) == "string" and not options[option .. "SpecAutoForced"] then
+			options[option] = mod:GetRoleFlagValue(default)
+		end
+	end
+end
+
 function DBM:SpecChanged(force)
-	if not force and not DBM_UseDualProfile then return end
+	if not force and not DBM_UseDualProfile then
+		for _, mod in ipairs(self.Mods) do
+			self:RefreshSpecDefaults(mod)
+		end
+		return
+	end
 	--Load Options again.
 	self:Debug("SpecChanged fired", 2)
 	for modId, _ in pairs(self.ModLists) do
@@ -5199,6 +5220,8 @@ do
 				event = ""
 			end
 			self.currentModId = mod.id
+			self:SetCurrentSpecInfo()
+			self:RefreshSpecDefaults(mod)
 			--check completed. starting combat
 			tinsert(inCombat, mod)
 			-- EndCombat's second pass for this mod's last fight (unregister events at 2s, Stop and OnCombatEnd at 3s)
@@ -7564,6 +7587,19 @@ do
 
 	--to check flag is correct, remove comment block specFlags table and GetRoleFlagValue function, change this to GetRoleFlagValue2
 	--disable flag check normally because double flag check comsumes more cpu on mod load.
+	--beyond the spec flags: Paladin (any spec, for abilities paladin cooldowns answer), RaidLeader and RaidAssist (who
+	--call those cooldowns); rank can change between pulls, so it counts as of the last check (at engage)
+	local function hasRoleFlag(flagText)
+		if flagText == "Paladin" then
+			return playerClass == "PALADIN"
+		elseif flagText == "RaidLeader" then
+			return DBM:GetRaidRank() == 2
+		elseif flagText == "RaidAssist" then
+			return DBM:GetRaidRank() == 1
+		end
+		return private.specRoleTable[currentSpecID][flagText]
+	end
+
 	function bossModPrototype:GetRoleFlagValue(flag)
 		if not flag then return false end
 		if not currentSpecID then
@@ -7574,10 +7610,10 @@ do
 			local flagText = flags[i]
 			if flagText:match("^-") then
 				flagText = flagText:gsub("-", "")
-				if not private.specRoleTable[currentSpecID][flagText] then
+				if not hasRoleFlag(flagText) then
 					return true
 				end
-			elseif private.specRoleTable[currentSpecID][flagText] then
+			elseif hasRoleFlag(flagText) then
 				return true
 			end
 		end

@@ -68,7 +68,7 @@ local timerSpinUp					= mod:NewCastTimer(4, 63414, nil, nil, nil, 3, nil, DBM_CO
 local timerP3Wx2LaserBarrageCast	= mod:NewCastTimer(10, 63274, nil, nil, nil, 3, nil, DBM_COMMON_L.DEADLY_ICON)
 local timerNextP3Wx2LaserBarrage	= mod:NewNextTimer(60, 63414, nil, nil, nil, 3, nil, DBM_COMMON_L.DEADLY_ICON)
 local timerRocketStrikeCD			= mod:NewCDTimer(20, 64402, nil, nil, nil, 3) -- AC: Repeat 20s
-local timerHeatWaveCD				= mod:NewCDCountTimer(10, 64533, nil, "Healer", 2, 5, nil, DBM_COMMON_L.HEALER_ICON)
+local timerHeatWaveCD				= mod:NewCDCountTimer(10, 64533, nil, "Paladin|RaidLeader|RaidAssist", 2, 5, nil, DBM_COMMON_L.HEALER_ICON)
 
 -- Stage Three
 mod:AddTimerLine(DBM_CORE_L.SCENARIO_STAGE:format(3)..": "..L.MobPhase3)
